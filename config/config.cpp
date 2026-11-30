@@ -69,6 +69,30 @@ std::vector<std::string> ParseFilterCategories(const std::string& value) {
     return categories;
 }
 
+AaLocationFilterConfig LoadAaLocationFilter(const IniData& ini,
+                                            const std::string& prefix) {
+    AaLocationFilterConfig filter;
+    filter.enable = GetBoolOr(ini, "AA", prefix + "_enabled", filter.enable);
+    filter.center_x_min = GetFloatOr(ini, "AA", prefix + "_center_x_min", filter.center_x_min);
+    filter.center_x_max = GetFloatOr(ini, "AA", prefix + "_center_x_max", filter.center_x_max);
+    filter.center_y_min = GetFloatOr(ini, "AA", prefix + "_center_y_min", filter.center_y_min);
+    filter.center_y_max = GetFloatOr(ini, "AA", prefix + "_center_y_max", filter.center_y_max);
+    filter.width_min = GetFloatOr(ini, "AA", prefix + "_width_min", filter.width_min);
+    filter.width_max = GetFloatOr(ini, "AA", prefix + "_width_max", filter.width_max);
+    filter.height_min = GetFloatOr(ini, "AA", prefix + "_height_min", filter.height_min);
+    filter.height_max = GetFloatOr(ini, "AA", prefix + "_height_max", filter.height_max);
+    filter.contrast_min = GetFloatOr(ini, "AA", prefix + "_contrast_min", filter.contrast_min);
+    filter.contrast_max = GetFloatOr(ini, "AA", prefix + "_contrast_max", filter.contrast_max);
+    filter.area_min = GetIntOr(ini, "AA", prefix + "_area_min", filter.area_min);
+    filter.area_max = GetIntOr(ini, "AA", prefix + "_area_max", filter.area_max);
+
+    std::string categories;
+    if (TryGetString(ini, "AA", prefix + "_categories", categories)) {
+        filter.categories = ParseFilterCategories(categories);
+    }
+    return filter;
+}
+
 AaFilterConfig LoadAaFilter(const IniData& ini) {
     AaFilterConfig filter;
     filter.enable = GetBoolOr(ini, "AA", "enabled", filter.enable);
@@ -102,6 +126,9 @@ AaFilterConfig LoadAaFilter(const IniData& ini) {
     if (TryGetString(ini, "AA", "position_categories", position_categories)) {
         filter.position_categories = ParseFilterCategories(position_categories);
     }
+
+    filter.location_filter_1 = LoadAaLocationFilter(ini, "location_filter_1");
+    filter.location_filter_2 = LoadAaLocationFilter(ini, "location_filter_2");
 
     filter.black_spot_filter_enable = GetBoolOr(
         ini, "AA", "black_spot_filter_enabled", filter.black_spot_filter_enable);
@@ -437,6 +464,34 @@ bool ValidateConfig(const InspectionConfigData& out, std::string& err) {
                 return false;
             }
         }
+    }
+    const auto validate_aa_location_filter = [&](const AaLocationFilterConfig& filter,
+                                                 const std::string& prefix) {
+        if (!filter.enable) return true;
+        if (filter.center_x_max < filter.center_x_min ||
+            filter.center_y_max < filter.center_y_min ||
+            filter.width_max < filter.width_min ||
+            filter.height_max < filter.height_min ||
+            filter.contrast_max < filter.contrast_min ||
+            filter.area_min < 0 || filter.area_max < filter.area_min) {
+            err = "AA." + prefix + " contains an invalid min/max range";
+            return false;
+        }
+        if (filter.categories.empty()) {
+            err = "AA." + prefix + "_categories must not be empty when enabled";
+            return false;
+        }
+        for (const auto& category : filter.categories) {
+            if (CanonicalYoloCategory(category).empty()) {
+                err = "AA." + prefix + "_categories contains unsupported category: " + category;
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!validate_aa_location_filter(out.aa_filter.location_filter_1, "location_filter_1") ||
+        !validate_aa_location_filter(out.aa_filter.location_filter_2, "location_filter_2")) {
+        return false;
     }
     if (out.aa_filter.black_spot_filter_enable) {
         const auto& filter = out.aa_filter;

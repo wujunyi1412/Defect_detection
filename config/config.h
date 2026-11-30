@@ -98,6 +98,23 @@ inline CategoryFilterMap DefaultCategoryFilters() {
     };
 }
 
+struct AaLocationFilterConfig {
+    bool enable = false;
+    float center_x_min = 0.0f;
+    float center_x_max = 0.0f;
+    float center_y_min = 0.0f;
+    float center_y_max = 0.0f;
+    float width_min = 0.0f;
+    float width_max = 0.0f;
+    float height_min = 0.0f;
+    float height_max = 0.0f;
+    float contrast_min = 0.0f;
+    float contrast_max = 0.0f;
+    int area_min = 0;
+    int area_max = 0;
+    std::vector<std::string> categories = {"Stain"};
+};
+
 struct AaFilterConfig {
     bool enable = false;
     float center_y_min = 665.0f;
@@ -116,6 +133,11 @@ struct AaFilterConfig {
     float position_height_min = 175.0f;
     float position_height_max = 245.0f;
     std::vector<std::string> position_categories = {"Stain"};
+
+    // Two additional, independently enabled location rules. A detection is
+    // removed only when all configured inclusive ranges match.
+    AaLocationFilterConfig location_filter_1;
+    AaLocationFilterConfig location_filter_2;
 
     bool black_spot_filter_enable = false;
     bool black_spot_debug_log_enable = false;

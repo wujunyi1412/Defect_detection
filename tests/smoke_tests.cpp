@@ -639,6 +639,62 @@ int TestAaYoloFilterRules() {
     if (AssertTrue(position_details[1].name == "BrightStripes",
                    "AA position filter should preserve categories outside its list")) return 1;
 
+    std::vector<InspectionDLL::DetectionResult> location_details = {
+        MakeDetail("Stain", 10.0f, 20.0f, 20.0f, 10.0f),
+        MakeDetail("Stain", 10.0f, 20.0f, 20.0f, 10.0f),
+        MakeDetail("BrightStripes", 90.0f, 100.0f, 20.0f, 40.0f),
+        MakeDetail("BrightStripes", 90.0f, 100.0f, 20.0f, 40.0f)
+    };
+    location_details[0].contrast = 0.5f;
+    location_details[0].area = 100;
+    location_details[1].contrast = 0.7f;
+    location_details[1].area = 100;
+    location_details[2].contrast = 1.5f;
+    location_details[2].area = 300;
+    location_details[3].contrast = 1.5f;
+    location_details[3].area = 301;
+
+    config = {};
+    auto& location_1 = config.location_filter_1;
+    location_1.enable = true;
+    location_1.categories = {"stain"};
+    location_1.center_x_min = 19.0f;
+    location_1.center_x_max = 21.0f;
+    location_1.center_y_min = 24.0f;
+    location_1.center_y_max = 26.0f;
+    location_1.width_min = 19.0f;
+    location_1.width_max = 21.0f;
+    location_1.height_min = 9.0f;
+    location_1.height_max = 11.0f;
+    location_1.contrast_min = 0.4f;
+    location_1.contrast_max = 0.6f;
+    location_1.area_min = 90;
+    location_1.area_max = 110;
+
+    auto& location_2 = config.location_filter_2;
+    location_2.enable = true;
+    location_2.categories = {"BrightStripes"};
+    location_2.center_x_min = 100.0f;
+    location_2.center_x_max = 100.0f;
+    location_2.center_y_min = 120.0f;
+    location_2.center_y_max = 120.0f;
+    location_2.width_min = 20.0f;
+    location_2.width_max = 20.0f;
+    location_2.height_min = 40.0f;
+    location_2.height_max = 40.0f;
+    location_2.contrast_min = 1.5f;
+    location_2.contrast_max = 1.5f;
+    location_2.area_min = 300;
+    location_2.area_max = 300;
+
+    InspectionDLL::Internal::ApplyAaYoloFilter(location_details, config);
+    if (AssertTrue(location_details.size() == 2,
+                   "two AA location filters should independently remove only all-range matches")) return 1;
+    if (AssertTrue(location_details[0].name == "Stain" && location_details[0].contrast == 0.7f,
+                   "AA location filtering should require the configured contrast range")) return 1;
+    if (AssertTrue(location_details[1].name == "BrightStripes" && location_details[1].area == 301,
+                   "AA location filtering should require the configured area range")) return 1;
+
     cv::Mat black_spot_image(220, 420, CV_8U, cv::Scalar(180));
     for (int y = 20; y < 200; ++y) {
         uchar* row = black_spot_image.ptr<uchar>(y);
@@ -704,6 +760,34 @@ int TestAaConfigParsing() {
                << "position_height_min=70.5\n"
                << "position_height_max=80.5\n"
                << "position_categories= stain, BrightStripes\n"
+               << "location_filter_1_enabled=1\n"
+               << "location_filter_1_categories= stain\n"
+               << "location_filter_1_center_x_min=11.5\n"
+               << "location_filter_1_center_x_max=12.5\n"
+               << "location_filter_1_center_y_min=21.5\n"
+               << "location_filter_1_center_y_max=22.5\n"
+               << "location_filter_1_width_min=31.5\n"
+               << "location_filter_1_width_max=32.5\n"
+               << "location_filter_1_height_min=41.5\n"
+               << "location_filter_1_height_max=42.5\n"
+               << "location_filter_1_contrast_min=0.45\n"
+               << "location_filter_1_contrast_max=0.55\n"
+               << "location_filter_1_area_min=101\n"
+               << "location_filter_1_area_max=202\n"
+               << "location_filter_2_enabled=1\n"
+               << "location_filter_2_categories= BrightStripes\n"
+               << "location_filter_2_center_x_min=51.5\n"
+               << "location_filter_2_center_x_max=52.5\n"
+               << "location_filter_2_center_y_min=61.5\n"
+               << "location_filter_2_center_y_max=62.5\n"
+               << "location_filter_2_width_min=71.5\n"
+               << "location_filter_2_width_max=72.5\n"
+               << "location_filter_2_height_min=81.5\n"
+               << "location_filter_2_height_max=82.5\n"
+               << "location_filter_2_contrast_min=1.45\n"
+               << "location_filter_2_contrast_max=1.55\n"
+               << "location_filter_2_area_min=303\n"
+               << "location_filter_2_area_max=404\n"
                << "black_spot_filter_enabled=1\n"
                << "black_spot_debug_log_enabled=1\n"
                << "black_spot_width_min=100.5\n"
@@ -806,6 +890,32 @@ int TestAaConfigParsing() {
                    config.aa_filter.position_categories[0] == "stain" &&
                    config.aa_filter.position_categories[1] == "BrightStripes",
                    "AA position category list should be trimmed and parsed")) return 1;
+    const auto& loaded_location_1 = config.aa_filter.location_filter_1;
+    if (AssertTrue(loaded_location_1.enable && loaded_location_1.center_x_min == 11.5f &&
+                       loaded_location_1.center_x_max == 12.5f &&
+                       loaded_location_1.center_y_min == 21.5f &&
+                       loaded_location_1.center_y_max == 22.5f &&
+                       loaded_location_1.width_min == 31.5f && loaded_location_1.width_max == 32.5f &&
+                       loaded_location_1.height_min == 41.5f && loaded_location_1.height_max == 42.5f &&
+                       loaded_location_1.contrast_min == 0.45f && loaded_location_1.contrast_max == 0.55f &&
+                       loaded_location_1.area_min == 101 && loaded_location_1.area_max == 202,
+                   "AA location filter 1 ranges should be parsed")) return 1;
+    if (AssertTrue(loaded_location_1.categories.size() == 1 &&
+                       loaded_location_1.categories[0] == "stain",
+                   "AA location filter 1 categories should be parsed")) return 1;
+    const auto& loaded_location_2 = config.aa_filter.location_filter_2;
+    if (AssertTrue(loaded_location_2.enable && loaded_location_2.center_x_min == 51.5f &&
+                       loaded_location_2.center_x_max == 52.5f &&
+                       loaded_location_2.center_y_min == 61.5f &&
+                       loaded_location_2.center_y_max == 62.5f &&
+                       loaded_location_2.width_min == 71.5f && loaded_location_2.width_max == 72.5f &&
+                       loaded_location_2.height_min == 81.5f && loaded_location_2.height_max == 82.5f &&
+                       loaded_location_2.contrast_min == 1.45f && loaded_location_2.contrast_max == 1.55f &&
+                       loaded_location_2.area_min == 303 && loaded_location_2.area_max == 404,
+                   "AA location filter 2 ranges should be parsed")) return 1;
+    if (AssertTrue(loaded_location_2.categories.size() == 1 &&
+                       loaded_location_2.categories[0] == "BrightStripes",
+                   "AA location filter 2 categories should be parsed")) return 1;
     if (AssertTrue(config.aa_filter.black_spot_filter_enable,
                    "AA black-spot filter enabled flag should be parsed")) return 1;
     if (AssertTrue(config.aa_filter.black_spot_debug_log_enable,

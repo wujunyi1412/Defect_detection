@@ -67,6 +67,24 @@ bool ShouldFilterByPositionRule(const DetectionResult& detail,
            detail.h >= config.position_height_min && detail.h <= config.position_height_max;
 }
 
+bool ShouldFilterByLocationRule(
+    const DetectionResult& detail,
+    const InspectionConfig::AaLocationFilterConfig& config) {
+    if (!ContainsCategory(config.categories, detail.name)) return false;
+    if (!std::isfinite(detail.x) || !std::isfinite(detail.y) ||
+        !std::isfinite(detail.w) || !std::isfinite(detail.h) ||
+        !std::isfinite(detail.contrast) || detail.area < 0) return false;
+
+    const float center_x = detail.x + detail.w * 0.5f;
+    const float center_y = detail.y + detail.h * 0.5f;
+    return center_x >= config.center_x_min && center_x <= config.center_x_max &&
+           center_y >= config.center_y_min && center_y <= config.center_y_max &&
+           detail.w >= config.width_min && detail.w <= config.width_max &&
+           detail.h >= config.height_min && detail.h <= config.height_max &&
+           detail.contrast >= config.contrast_min && detail.contrast <= config.contrast_max &&
+           detail.area >= config.area_min && detail.area <= config.area_max;
+}
+
 bool MatchesBlackSpotGeometry(const DetectionResult& detail,
                               const InspectionConfig::AaFilterConfig& config) {
     if (!ContainsCategory(config.black_spot_categories, detail.name)) return false;
@@ -225,6 +243,7 @@ void ApplyAaYoloFilter(std::vector<DetectionResult>& details,
                        std::vector<DetectionResult>* removed_details,
                        const cv::Mat& gray_yolo) {
     if (!config.enable && !config.position_filter_enable &&
+        !config.location_filter_1.enable && !config.location_filter_2.enable &&
         !config.black_spot_filter_enable) return;
     details.erase(
         std::remove_if(details.begin(), details.end(),
@@ -233,6 +252,10 @@ void ApplyAaYoloFilter(std::vector<DetectionResult>& details,
                                (config.enable && ShouldFilterByBandRule(detail, config)) ||
                                (config.position_filter_enable &&
                                 ShouldFilterByPositionRule(detail, config)) ||
+                               (config.location_filter_1.enable &&
+                                ShouldFilterByLocationRule(detail, config.location_filter_1)) ||
+                               (config.location_filter_2.enable &&
+                                ShouldFilterByLocationRule(detail, config.location_filter_2)) ||
                                (config.black_spot_filter_enable &&
                                 ShouldFilterByBlackSpotRule(detail, gray_yolo, config));
                            if (removed && removed_details) removed_details->push_back(detail);
