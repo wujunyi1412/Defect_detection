@@ -187,6 +187,7 @@ CategoryFilterConfig LoadCategoryFilter(const IniData& ini, const std::string& s
     filter.min_area = GetIntOr(ini, section, "min_area", 0);
     filter.contrast_threshold_1 = GetFloatOr(ini, section, "contrast_threshold_1", 0.0f);
     filter.contrast_threshold_2 = GetFloatOr(ini, section, "contrast_threshold_2", 0.0f);
+    filter.contrast_threshold_3 = GetFloatOr(ini, section, "contrast_threshold_3", 0.0f);
     filter.confidence_threshold_0 = GetFloatOr(
         ini, section, "confidence_threshold_0", 0.0f);
     filter.min_width_0 = GetIntOr(ini, section, "min_width_0", 0);
@@ -202,6 +203,11 @@ CategoryFilterConfig LoadCategoryFilter(const IniData& ini, const std::string& s
     filter.min_width_2 = GetIntOr(ini, section, "min_width_2", filter.min_width);
     filter.min_height_2 = GetIntOr(ini, section, "min_height_2", filter.min_height);
     filter.min_area_2 = GetIntOr(ini, section, "min_area_2", filter.min_area);
+    filter.confidence_threshold_3 = GetFloatOr(
+        ini, section, "confidence_threshold_3", 0.0f);
+    filter.min_width_3 = GetIntOr(ini, section, "min_width_3", filter.min_width);
+    filter.min_height_3 = GetIntOr(ini, section, "min_height_3", filter.min_height);
+    filter.min_area_3 = GetIntOr(ini, section, "min_area_3", filter.min_area);
     const std::string direction = ToLowerCopy(TrimCopy(
         GetStringOr(ini, section, "contrast_direction", "less_equal")));
     if (direction == "less_equal" || direction == "less" || direction == "below") {
@@ -393,21 +399,40 @@ bool ValidateConfig(const InspectionConfigData& out, std::string& err) {
                                  (prefix + "contrast_threshold_1").c_str(), err) ||
             !ValidateNonNegative(filter.contrast_threshold_2,
                                  (prefix + "contrast_threshold_2").c_str(), err) ||
+            !ValidateNonNegative(filter.contrast_threshold_3,
+                                 (prefix + "contrast_threshold_3").c_str(), err) ||
             !ValidateNonNegative(filter.confidence_threshold_0,
                                  (prefix + "confidence_threshold_0").c_str(), err) ||
             !ValidateNonNegative(filter.confidence_threshold_1,
                                  (prefix + "confidence_threshold_1").c_str(), err) ||
             !ValidateNonNegative(filter.confidence_threshold_2,
-                                 (prefix + "confidence_threshold_2").c_str(), err)) {
+                                 (prefix + "confidence_threshold_2").c_str(), err) ||
+            !ValidateNonNegative(filter.confidence_threshold_3,
+                                 (prefix + "confidence_threshold_3").c_str(), err)) {
             return false;
         }
         if (filter.contrast_threshold_1 > filter.contrast_threshold_2) {
             err = prefix + "contrast_threshold_2 must be >= contrast_threshold_1";
             return false;
         }
+        if (filter.contrast_threshold_3 > 0.0f) {
+            if (CanonicalYoloCategory(category) != "Stain") {
+                err = prefix + "contrast_threshold_3 is supported only for Stain";
+                return false;
+            }
+            if (filter.contrast_threshold_1 <= 0.0f || filter.contrast_threshold_2 <= 0.0f) {
+                err = prefix + "contrast_threshold_1/2 must be > 0 when contrast_threshold_3 is enabled";
+                return false;
+            }
+            if (filter.contrast_threshold_3 < filter.contrast_threshold_2) {
+                err = prefix + "contrast_threshold_3 must be >= contrast_threshold_2";
+                return false;
+            }
+        }
         if (filter.min_width_0 < 0 || filter.min_height_0 < 0 || filter.min_area_0 < 0 ||
             filter.min_width_1 < 0 || filter.min_height_1 < 0 || filter.min_area_1 < 0 ||
-            filter.min_width_2 < 0 || filter.min_height_2 < 0 || filter.min_area_2 < 0) {
+            filter.min_width_2 < 0 || filter.min_height_2 < 0 || filter.min_area_2 < 0 ||
+            filter.min_width_3 < 0 || filter.min_height_3 < 0 || filter.min_area_3 < 0) {
             err = prefix + "group width/height/area thresholds must be >= 0";
             return false;
         }

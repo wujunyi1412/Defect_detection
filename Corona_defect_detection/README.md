@@ -134,9 +134,9 @@ Corona_defect_detection/
 [Lineartifacts_config]
 ```
 
-每个类别过滤器保留原有的统一 `confidence_threshold`，并增加两级 `contrast_threshold_1/2`、`contrast_direction` 以及三组附加 `confidence_threshold/min_width/min_height/min_area`。无论使用 `less_equal` 还是 `greater_equal`，三组始终按对比度数值从低到高排列：低区间使用第 0 组，中间区间使用第 1 组，高区间使用第 2 组。两个对比度阈值均为 0 时关闭整套分段过滤，但原有统一置信度仍然生效。
+每个类别过滤器保留原有的统一 `confidence_threshold`。普通类别使用 `contrast_threshold_1/2` 和第 0～2 组三段过滤；`Stain` 可额外配置 `contrast_threshold_3` 和第 3 组形成四段过滤。各组始终按对比度数值从低到高排列。`contrast_threshold_3=0` 时保持原三段行为，所有分段阈值均为 0 时关闭分段过滤，但统一置信度仍然生效。
 
-完整的区间边界、关闭方式和三组参数关系见 [`YOLO_TIERED_FILTER_LOGIC.md`](YOLO_TIERED_FILTER_LOGIC.md)。
+完整的区间边界、关闭方式和三/四组参数关系见 [`YOLO_TIERED_FILTER_LOGIC.md`](YOLO_TIERED_FILTER_LOGIC.md)。
 
 `[post] draw_filtered_defects=1` 时，最终标注图还会显示被类别阈值、PatchCore 阈值、模型间 IoU、AA 或 IQT 过滤掉的候选框。过滤结果仅用于诊断绘图，不会进入正式 `details`，也不会改变 OK/NG 判定。过滤掉的 YOLO 使用橙色细框，PatchCore 使用蓝色细框；开启 `draw_box_details` 后会标注来源和过滤原因，其中 YOLO 还会显示置信度、宽、高、对比度和面积，PatchCore 保持简略信息。
 

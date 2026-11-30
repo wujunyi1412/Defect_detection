@@ -54,7 +54,7 @@ contrast_threshold_2=0
 
 旧版 `contrast_threshold`、`min_width`、`min_height`、`min_area` 仍兼容；只有未启用新分段过滤时才使用它们。要同时关闭新旧过滤，应将这些旧字段删除或设为 `0`。
 
-## 4. 三组附加参数
+## 4. 三组附加参数与 Stain 第四组
 
 每个对比度区间分别对应一组参数：
 
@@ -63,6 +63,7 @@ contrast_threshold_2=0
 | 第 0 组 | 低对比度区间 | `confidence_threshold_0`、`min_width_0`、`min_height_0`、`min_area_0` |
 | 第 1 组 | 中间对比度区间 | `confidence_threshold_1`、`min_width_1`、`min_height_1`、`min_area_1` |
 | 第 2 组 | 高对比度区间 | `confidence_threshold_2`、`min_width_2`、`min_height_2`、`min_area_2` |
+| 第 3 组 | Stain 最高对比度区间（启用 threshold 3 时） | `confidence_threshold_3`、`min_width_3`、`min_height_3`、`min_area_3` |
 
 每组内部必须同时满足：
 
@@ -73,9 +74,18 @@ height >= min_height_N
 area   >= min_area_N
 ```
 
-其中 `N` 为 `0`、`1` 或 `2`。单个参数设为 `0` 表示不检查该项。
+普通类别的 `N` 为 `0`、`1` 或 `2`；`Stain` 启用第四段后还包括 `3`。单个参数设为 `0` 表示不检查该项。
 
 第 0、1、2 组始终按对比度数值从低到高排列，不会因为 `contrast_direction` 改变对应关系。各参数缺省值均为 `0`，表示不检查该项。
+
+`Stain` 设置 `contrast_threshold_3 > 0` 后，区间扩展为：
+
+```text
+less_equal:     <= t1 → 0，(t1,t2] → 1，(t2,t3] → 2，> t3 → 3
+greater_equal:  <  t1 → 0，[t1,t2) → 1，[t2,t3) → 2，>= t3 → 3
+```
+
+将 `contrast_threshold_3` 设为 `0` 会关闭第四段并恢复原三段行为。
 
 ## 5. 暗缺陷方向
 
@@ -168,6 +178,7 @@ contrast < contrast_threshold_1
 
 ```text
 contrast_threshold_2 >= contrast_threshold_1
+启用第四段时：contrast_threshold_3 >= contrast_threshold_2，且 threshold_1/2 必须 > 0
 所有附加置信度、宽、高、面积阈值 >= 0
 ```
 

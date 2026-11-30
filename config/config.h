@@ -48,6 +48,7 @@ struct CategoryFilterConfig {
     int min_height = 0;
     float contrast_threshold_1 = 0.0f;
     float contrast_threshold_2 = 0.0f;
+    float contrast_threshold_3 = 0.0f;
     ContrastFilterDirection contrast_direction = ContrastFilterDirection::LessEqual;
     float confidence_threshold_0 = 0.0f;
     int min_width_0 = 0;
@@ -61,6 +62,10 @@ struct CategoryFilterConfig {
     int min_width_2 = 0;
     int min_height_2 = 0;
     int min_area_2 = 0;
+    float confidence_threshold_3 = 0.0f;
+    int min_width_3 = 0;
+    int min_height_3 = 0;
+    int min_area_3 = 0;
     int min_area = 0;
     DefectRefinementMethod refinement_method = DefectRefinementMethod::None;
     DefectPolarity defect_polarity = DefectPolarity::Auto;

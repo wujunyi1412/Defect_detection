@@ -818,6 +818,7 @@ int TestAaConfigParsing() {
                << "defect_polarity=auto\n"
                << "contrast_threshold_1=0.8\n"
                << "contrast_threshold_2=0.9\n"
+               << "contrast_threshold_3=1.0\n"
                << "contrast_direction=less_equal\n"
                << "confidence_threshold_0=0.4\n"
                << "min_width_0=2\n"
@@ -831,6 +832,10 @@ int TestAaConfigParsing() {
                << "min_width_2=10\n"
                << "min_height_2=12\n"
                << "min_area_2=60\n"
+               << "confidence_threshold_3=0.8\n"
+               << "min_width_3=15\n"
+               << "min_height_3=16\n"
+               << "min_area_3=100\n"
                << "[BrightStripes_config]\n"
                << "traditional_measure_mode=bright\n"
                << "refinement_method=mask_guided\n"
@@ -964,6 +969,7 @@ int TestAaConfigParsing() {
                    "defect_polarity should override the legacy polarity")) return 1;
     if (AssertTrue(stain_filter.contrast_threshold_1 == 0.8f &&
                        stain_filter.contrast_threshold_2 == 0.9f &&
+                       stain_filter.contrast_threshold_3 == 1.0f &&
                        stain_filter.contrast_direction ==
                            InspectionConfig::ContrastFilterDirection::LessEqual &&
                        stain_filter.confidence_threshold_0 == 0.4f &&
@@ -974,8 +980,11 @@ int TestAaConfigParsing() {
                        stain_filter.min_area_1 == 30 &&
                        stain_filter.confidence_threshold_2 == 0.7f &&
                        stain_filter.min_width_2 == 10 && stain_filter.min_height_2 == 12 &&
-                       stain_filter.min_area_2 == 60,
-                   "tiered YOLO contrast and geometry settings should be parsed")) return 1;
+                       stain_filter.min_area_2 == 60 &&
+                       stain_filter.confidence_threshold_3 == 0.8f &&
+                       stain_filter.min_width_3 == 15 && stain_filter.min_height_3 == 16 &&
+                       stain_filter.min_area_3 == 100,
+                   "four-tier Stain contrast and geometry settings should be parsed")) return 1;
     if (AssertTrue(config.category_filters.at("BrightStripes").traditional_measure_mode ==
                        InspectionConfig::TraditionalMeasureMode::Bright,
                     "bright refinement should be configuration-driven")) return 1;
@@ -1247,6 +1256,7 @@ int TestTieredYoloContrastAndSizeFiltering() {
     auto& filter = context.category_filters["Stain"];
     filter.contrast_threshold_1 = 0.8f;
     filter.contrast_threshold_2 = 0.9f;
+    filter.contrast_threshold_3 = 1.0f;
     filter.contrast_direction = InspectionConfig::ContrastFilterDirection::LessEqual;
     filter.confidence_threshold_0 = 0.4f;
     filter.min_width_0 = 3;
@@ -1260,6 +1270,10 @@ int TestTieredYoloContrastAndSizeFiltering() {
     filter.min_width_2 = 10;
     filter.min_height_2 = 12;
     filter.min_area_2 = 60;
+    filter.confidence_threshold_3 = 0.8f;
+    filter.min_width_3 = 15;
+    filter.min_height_3 = 16;
+    filter.min_area_3 = 100;
 
     InspectionDLL::InferenceResult output;
     const cv::Mat gray(32, 32, CV_8U, cv::Scalar(128));
@@ -1319,6 +1333,25 @@ int TestTieredYoloContrastAndSizeFiltering() {
     compose();
     if (AssertTrue(output.details.size() == 1,
                    "high contrast band should include all group 2 boundaries")) return 1;
+    yolo.details[0].contrast = 1.0f;
+    compose();
+    if (AssertTrue(output.details.size() == 1,
+                   "Stain contrast equal to threshold 3 should remain in group 2")) return 1;
+    yolo.details[0].contrast = 1.05f;
+    compose();
+    if (AssertTrue(output.details.empty(),
+                   "Stain contrast above threshold 3 should use size group 3")) return 1;
+    yolo.details[0].w = 15.0f;
+    yolo.details[0].h = 16.0f;
+    yolo.details[0].area = 100;
+    yolo.details[0].score = 0.79f;
+    compose();
+    if (AssertTrue(output.details.empty(),
+                   "Stain fourth band should use confidence threshold 3")) return 1;
+    yolo.details[0].score = 0.8f;
+    compose();
+    if (AssertTrue(output.details.size() == 1,
+                   "Stain fourth band should include all group 3 boundaries")) return 1;
 
     detail.name = "BrightStripes";
     detail.contrast = 1.2f;

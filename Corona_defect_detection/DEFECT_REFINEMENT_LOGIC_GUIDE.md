@@ -478,11 +478,12 @@ DetectionResult detail = d;
 ```text
 Enable
 confidence_threshold
-contrast_threshold_1 / contrast_threshold_2
+contrast_threshold_1 / contrast_threshold_2 / Stain 可选 contrast_threshold_3
 contrast_direction
 confidence_threshold_0 / min_width_0 / min_height_0 / min_area_0
 confidence_threshold_1 / min_width_1 / min_height_1 / min_area_1
 confidence_threshold_2 / min_width_2 / min_height_2 / min_area_2
+Stain 可选 confidence_threshold_3 / min_width_3 / min_height_3 / min_area_3
 ```
 
 其中置信度仍然是 YOLO 置信度；对比度、宽高和面积可能已经是细化后的值。
@@ -504,6 +505,8 @@ contrast < threshold_1               → 检查第 0 组附加置信度、宽、
 ```
 
 当两个新对比度阈值均为 `0` 时关闭分段过滤，三组附加置信度和几何阈值随之被忽略，但最前面的统一 `confidence_threshold` 始终生效。旧配置项 `contrast_threshold`、`min_width`、`min_height`、`min_area` 仍然兼容；仅在新分段阈值未启用时走旧过滤逻辑。三组参数缺省值均为 `0`，因此未添加新配置项时不会增加额外限制。
+
+`Stain` 配置 `contrast_threshold_3 > 0` 时启用第四段：`less_equal` 下 `threshold_2 < contrast <= threshold_3` 使用第 2 组，`contrast > threshold_3` 使用第 3 组；`greater_equal` 下对应的最高区间 `contrast >= threshold_3` 使用第 3 组。`contrast_threshold_3=0` 时完全保持原三段逻辑。
 
 细化模式与类别的对比度极性应保持一致。例如给暗缺陷类别配置 `bright`，细化算法会寻找亮区域，但后续仍可能按暗缺陷方向过滤，造成不符合预期的结果。
 

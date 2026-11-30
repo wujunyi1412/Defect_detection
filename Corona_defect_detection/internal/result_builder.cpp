@@ -34,7 +34,8 @@ bool PassMinimumGeometry(
 }
 
 bool UsesTieredContrastFilter(const InspectionConfig::CategoryFilterConfig& filter) {
-    return filter.contrast_threshold_1 > 0.0f || filter.contrast_threshold_2 > 0.0f;
+    return filter.contrast_threshold_1 > 0.0f || filter.contrast_threshold_2 > 0.0f ||
+           filter.contrast_threshold_3 > 0.0f;
 }
 
 bool PassTieredContrastAndSize(
@@ -54,7 +55,23 @@ bool PassTieredContrastAndSize(
                 detail, filter.confidence_threshold_1,
                 filter.min_width_1, filter.min_height_1, filter.min_area_1);
         }
+        if (filter.contrast_threshold_3 > 0.0f) {
+            if (detail.contrast <= filter.contrast_threshold_3) {
+                return PassMinimumGeometry(
+                    detail, filter.confidence_threshold_2,
+                    filter.min_width_2, filter.min_height_2, filter.min_area_2);
+            }
+            return PassMinimumGeometry(
+                detail, filter.confidence_threshold_3,
+                filter.min_width_3, filter.min_height_3, filter.min_area_3);
+        }
     } else {
+        if (filter.contrast_threshold_3 > 0.0f &&
+            detail.contrast >= filter.contrast_threshold_3) {
+            return PassMinimumGeometry(
+                detail, filter.confidence_threshold_3,
+                filter.min_width_3, filter.min_height_3, filter.min_area_3);
+        }
         if (detail.contrast >= filter.contrast_threshold_2) {
             return PassMinimumGeometry(
                 detail, filter.confidence_threshold_2,
