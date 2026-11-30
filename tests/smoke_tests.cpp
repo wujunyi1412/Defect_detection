@@ -1343,30 +1343,48 @@ int TestTieredYoloContrastAndSizeFiltering() {
     bright_filter.min_area_2 = 60;
     compose();
     if (AssertTrue(output.details.empty(),
-                   "bright-polarity contrast >= threshold 2 should use group 0")) return 1;
-    yolo.details[0].w = 3.0f;
-    yolo.details[0].h = 4.0f;
-    yolo.details[0].area = 12;
-    yolo.details[0].score = 0.39f;
-    compose();
-    if (AssertTrue(output.details.empty(),
-                   "bright strong band should use confidence threshold 0")) return 1;
-    yolo.details[0].score = 0.4f;
-    compose();
-    if (AssertTrue(output.details.size() == 1,
-                   "bright strong band should include all group 0 boundaries")) return 1;
-    yolo.details[0].contrast = 1.1f;
-    compose();
-    if (AssertTrue(output.details.empty(),
-                   "bright-polarity middle band should use size group 1")) return 1;
-    yolo.details[0].contrast = 1.0f;
+                   "bright-polarity contrast >= threshold 2 should use high group 2")) return 1;
     yolo.details[0].w = 10.0f;
     yolo.details[0].h = 12.0f;
     yolo.details[0].area = 60;
+    yolo.details[0].score = 0.69f;
+    compose();
+    if (AssertTrue(output.details.empty(),
+                   "bright high band should use confidence threshold 2")) return 1;
     yolo.details[0].score = 0.7f;
     compose();
     if (AssertTrue(output.details.size() == 1,
-                   "bright-polarity low band should use size group 2")) return 1;
+                   "bright high band should include all group 2 boundaries")) return 1;
+    yolo.details[0].contrast = 1.1f;
+    yolo.details[0].w = 5.0f;
+    yolo.details[0].h = 6.0f;
+    yolo.details[0].area = 30;
+    yolo.details[0].score = 0.49f;
+    compose();
+    if (AssertTrue(output.details.empty(),
+                   "bright-polarity middle band should use confidence group 1")) return 1;
+    yolo.details[0].score = 0.5f;
+    compose();
+    if (AssertTrue(output.details.size() == 1,
+                   "bright middle band should include all group 1 boundaries")) return 1;
+    yolo.details[0].contrast = 1.0f;
+    yolo.details[0].w = 2.0f;
+    yolo.details[0].h = 2.0f;
+    yolo.details[0].area = 12;
+    yolo.details[0].score = 0.9f;
+    compose();
+    if (AssertTrue(output.details.empty(),
+                   "bright low band should use size group 0")) return 1;
+    yolo.details[0].w = 3.0f;
+    yolo.details[0].h = 4.0f;
+    yolo.details[0].score = 0.39f;
+    compose();
+    if (AssertTrue(output.details.empty(),
+                   "bright low band should use confidence threshold 0")) return 1;
+    yolo.details[0].score = 0.4f;
+    compose();
+    if (AssertTrue(output.details.size() == 1,
+                   "bright low band should include all group 0 boundaries")) return 1;
 
     bright_filter.contrast_threshold_1 = 0.0f;
     bright_filter.contrast_threshold_2 = 0.0f;

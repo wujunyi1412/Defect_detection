@@ -60,9 +60,9 @@ contrast_threshold_2=0
 
 | 分组 | 对比度含义 | 参数 |
 |---|---|---|
-| 第 0 组 | 强极性区，原来的“直接保留区” | `confidence_threshold_0`、`min_width_0`、`min_height_0`、`min_area_0` |
-| 第 1 组 | 中间区 | `confidence_threshold_1`、`min_width_1`、`min_height_1`、`min_area_1` |
-| 第 2 组 | 弱极性区 | `confidence_threshold_2`、`min_width_2`、`min_height_2`、`min_area_2` |
+| 第 0 组 | 低对比度区间 | `confidence_threshold_0`、`min_width_0`、`min_height_0`、`min_area_0` |
+| 第 1 组 | 中间对比度区间 | `confidence_threshold_1`、`min_width_1`、`min_height_1`、`min_area_1` |
+| 第 2 组 | 高对比度区间 | `confidence_threshold_2`、`min_width_2`、`min_height_2`、`min_area_2` |
 
 每组内部必须同时满足：
 
@@ -75,7 +75,7 @@ area   >= min_area_N
 
 其中 `N` 为 `0`、`1` 或 `2`。单个参数设为 `0` 表示不检查该项。
 
-为了兼容旧配置，第 0 组参数缺省值均为 `0`。因此旧配置不添加第 0 组参数时，强极性区仍等价于原先的“直接保留”；只有显式配置第 0 组参数后，才会增加对应限制。
+第 0、1、2 组始终按对比度数值从低到高排列，不会因为 `contrast_direction` 改变对应关系。各参数缺省值均为 `0`，表示不检查该项。
 
 ## 5. 暗缺陷方向
 
@@ -137,20 +137,20 @@ min_area_2=50
 contrast_direction=greater_equal
 ```
 
-区间规则与暗缺陷镜像：
+区间边界遵循亮缺陷方向，但组号仍按数值从低到高：
 
 ```text
 contrast >= contrast_threshold_2
-    → 检查第 0 组
+    → 检查第 2 组
 
 contrast_threshold_1 <= contrast < contrast_threshold_2
     → 检查第 1 组
 
 contrast < contrast_threshold_1
-    → 检查第 2 组
+    → 检查第 0 组
 ```
 
-例如阈值为 `1.10` 和 `1.20` 时，`contrast >= 1.20` 使用第 0 组，`1.10 <= contrast < 1.20` 使用第 1 组，`contrast < 1.10` 使用第 2 组。
+例如阈值为 `1.10` 和 `1.20` 时，`contrast < 1.10` 使用第 0 组，`1.10 <= contrast < 1.20` 使用第 1 组，`contrast >= 1.20` 使用第 2 组。
 
 ## 7. 置信度的实际下限
 
@@ -171,6 +171,6 @@ contrast_threshold_2 >= contrast_threshold_1
 所有附加置信度、宽、高、面积阈值 >= 0
 ```
 
-三组附加阈值之间没有强制大小关系。通常弱极性区需要更严格的要求，可按业务需要配置为第 2 组 ≥ 第 1 组 ≥ 第 0 组，但这只是建议，并非加载条件。
+三组附加阈值之间没有强制大小关系，应根据低、中、高对比度区间的业务要求分别配置。
 
 启用分段过滤后，如果对比度为 `NaN` 或其他无效值，该检测结果会被过滤。

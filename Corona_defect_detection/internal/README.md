@@ -90,7 +90,7 @@ inference_dll.cpp (主控)
 - 两者都有 → 合并输出
 
 #### `ComposeOutputWithDefectFilter`（完整模式，带类别过滤）
-1. **YOLO 过滤**：通过“类别名 → `CategoryFilterConfig`”映射逐类别过滤；原有 `confidence_threshold` 始终先执行。`traditional_measure_mode=dark` 调用暗缺陷细化，`traditional_measure_mode=bright` 调用亮缺陷细化，`none` 关闭细化。启用 `contrast_threshold_1/2` 后按对比度分为第 0、1、2 组三个附加置信度/宽高面积过滤区；`contrast_direction` 控制暗缺陷（`less_equal`）或亮缺陷（`greater_equal`）方向。第 0 组全部为 0 时兼容原先强极性区直接保留的行为
+1. **YOLO 过滤**：通过“类别名 → `CategoryFilterConfig`”映射逐类别过滤；原有 `confidence_threshold` 始终先执行。`traditional_measure_mode=dark` 调用暗缺陷细化，`traditional_measure_mode=bright` 调用亮缺陷细化，`none` 关闭细化。启用 `contrast_threshold_1/2` 后按对比度分为第 0、1、2 组三个附加置信度/宽高面积过滤区；不论 `contrast_direction` 为 `less_equal` 还是 `greater_equal`，第 0、1、2 组始终依次对应低、中、高对比度区间
 2. **PatchCore 过滤**：按 `AbnormalFilterConfig` 过滤，十字线模式逐分量过滤。PatchCore `contrast_threshold > 0` 时保留 `contrast >= threshold`，配置为 `0` 时关闭对比度过滤
 3. **PatchCore/YOLO IoU 过滤**：对每条已通过基础过滤的 PatchCore `Abnormal`，计算它与已通过类别过滤、但尚未执行 AA/IQT 的 YOLO 框的 IoU；任一 IoU 严格大于 `post.patchcore_yolo_iou_threshold` 时移除该 PatchCore 明细。没有 YOLO 时始终保留，阈值设为 `1` 可关闭此过滤
 4. **AA 后过滤**：模型间 IoU 过滤后，`aa_yolo_filter` 支持原中心带规则、原左上角位置规则、两条新增中心点位置范围规则以及黑斑外观规则。新增的 `location_filter_1/2` 分别独立启停，并要求中心 X/Y、框宽高、对比度和面积的包含范围全部命中；任一已启用规则命中就移除该 YOLO 结果

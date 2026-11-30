@@ -57,14 +57,17 @@ bool PassTieredContrastAndSize(
     } else {
         if (detail.contrast >= filter.contrast_threshold_2) {
             return PassMinimumGeometry(
-                detail, filter.confidence_threshold_0,
-                filter.min_width_0, filter.min_height_0, filter.min_area_0);
+                detail, filter.confidence_threshold_2,
+                filter.min_width_2, filter.min_height_2, filter.min_area_2);
         }
         if (detail.contrast >= filter.contrast_threshold_1) {
             return PassMinimumGeometry(
                 detail, filter.confidence_threshold_1,
                 filter.min_width_1, filter.min_height_1, filter.min_area_1);
         }
+        return PassMinimumGeometry(
+            detail, filter.confidence_threshold_0,
+            filter.min_width_0, filter.min_height_0, filter.min_area_0);
     }
     return PassMinimumGeometry(
         detail, filter.confidence_threshold_2,
