@@ -96,7 +96,7 @@ inference_dll.cpp (主控)
 4. **AA 后过滤**：模型间 IoU 过滤后，`aa_yolo_filter` 支持原中心带规则、原左上角位置规则、两条新增中心点位置范围规则以及黑斑外观规则。新增的 `location_filter_1/2` 分别独立启停，并要求中心 X/Y、框宽高、对比度和面积的包含范围全部命中；任一已启用规则命中就移除该 YOLO 结果
 5. **IQT 后过滤**：在 PatchCore/YOLO IoU 过滤之后，按独立的 `[IQT]` 配置执行“中心 Y +（最小宽高比或最大宽度）”规则；`max_width=0` 时关闭宽度条件，参数不与 `[AA]` 共用
 6. **OK/NG 判定**：任一有效检测 → `"NG"`，否则 `"OK"`
-7. **过滤结果诊断绘图**：`post.draw_filtered_defects=1` 时记录各阶段移除的 YOLO/PatchCore 候选并画到最终图上；这些候选不进入正式输出明细，也不参与 OK/NG 判定
+7. **过滤结果诊断绘图**：`post.draw_filtered_defects=1` 时记录各阶段移除的候选并画到最终图上，`draw_filtered_defect_source=all|yolo|patchcore` 控制显示来源；这些候选不进入正式输出明细，也不参与 OK/NG 判定
 
 ---
 

@@ -38,6 +38,21 @@ bool UsesTieredContrastFilter(const InspectionConfig::CategoryFilterConfig& filt
            filter.contrast_threshold_3 > 0.0f;
 }
 
+bool IncludesFilteredSource(
+    const ResultComposeContext& context,
+    const char* source) {
+    if (!context.draw_filtered_defects) return false;
+    if (context.draw_filtered_defect_source == InspectionConfig::FilteredDefectSource::All) {
+        return true;
+    }
+    if (context.draw_filtered_defect_source == InspectionConfig::FilteredDefectSource::Yolo) {
+        return std::string(source) == "YOLO";
+    }
+    return context.draw_filtered_defect_source ==
+               InspectionConfig::FilteredDefectSource::PatchCore &&
+           std::string(source) == "PatchCore";
+}
+
 bool PassTieredContrastAndSize(
     const DetectionResult& detail,
     const InspectionConfig::CategoryFilterConfig& filter) {
@@ -256,7 +271,7 @@ void ComposeOutputWithDefectFilter(const PatchCoreDerived& pc,
     auto record_filtered = [&](const DetectionResult& detail,
                                const char* source,
                                const char* reason) {
-        if (!context.draw_filtered_defects) return;
+        if (!IncludesFilteredSource(context, source)) return;
         output.filtered_details.push_back({detail, source, reason});
     };
 
@@ -317,7 +332,9 @@ void ComposeOutputWithDefectFilter(const PatchCoreDerived& pc,
         (context.abnormal_filter.min_area <= 0 || pc.area >= context.abnormal_filter.min_area) &&
         PassContrastThreshold(pc.contrast, context.abnormal_filter.contrast_threshold, false);
 
-    if (pc.has_crosshair_grid && (abnormal_is_ng || context.draw_filtered_defects)) {
+    const bool draw_filtered_patchcore = IncludesFilteredSource(context, "PatchCore");
+    const bool draw_filtered_yolo = IncludesFilteredSource(context, "YOLO");
+    if (pc.has_crosshair_grid && (abnormal_is_ng || draw_filtered_patchcore)) {
         std::vector<Component> comps = pc.crosshair_components;
         std::sort(comps.begin(), comps.end(),
                   [](const Component& a, const Component& b) {
@@ -401,16 +418,16 @@ void ComposeOutputWithDefectFilter(const PatchCoreDerived& pc,
         pc_details_filtered,
         yolo_details_filtered,
         context.patchcore_yolo_iou_threshold,
-        context.draw_filtered_defects ? &removed_by_iou : nullptr);
+        draw_filtered_patchcore ? &removed_by_iou : nullptr);
     ApplyAaYoloFilter(
         yolo_details_filtered,
         context.aa_filter,
-        context.draw_filtered_defects ? &removed_by_aa : nullptr,
+        draw_filtered_yolo ? &removed_by_aa : nullptr,
         gray_yolo);
     ApplyIqtYoloFilter(
         yolo_details_filtered,
         context.iqt_filter,
-        context.draw_filtered_defects ? &removed_by_iqt : nullptr);
+        draw_filtered_yolo ? &removed_by_iqt : nullptr);
     for (const auto& detail : removed_by_iou) record_filtered(detail, "PatchCore", "yolo_iou");
     for (const auto& detail : removed_by_aa) record_filtered(detail, "YOLO", "AA");
     for (const auto& detail : removed_by_iqt) record_filtered(detail, "YOLO", "IQT");

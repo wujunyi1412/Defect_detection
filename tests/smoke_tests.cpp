@@ -128,6 +128,9 @@ int TestConfigDefaults() {
     if (AssertTrue(cfg.contrast_mode == 1,
                    "adaptive contrast calculation should remain the default")) return 1;
     if (AssertTrue(!cfg.aa_filter.enable, "AA filter default should be disabled")) return 1;
+    if (AssertTrue(cfg.draw_filtered_defect_source ==
+                       InspectionConfig::FilteredDefectSource::All,
+                   "filtered-defect source should default to all")) return 1;
     if (AssertTrue(cfg.aa_filter.center_y_min == 665.0f &&
                    cfg.aa_filter.center_y_max == 715.0f,
                    "AA filter default center Y range should be [665, 715]")) return 1;
@@ -601,6 +604,22 @@ int TestPatchCoreAnyYoloIouFiltering() {
                        output.filtered_details[1].reason == "AA",
                    "IoU- and AA-filtered details should both be retained for drawing")) return 1;
 
+    context.draw_filtered_defect_source = InspectionConfig::FilteredDefectSource::Yolo;
+    InspectionDLL::Internal::ComposeOutputWithDefectFilter(
+        patchcore, yolo, gray.size(), gray, gray, output, context);
+    if (AssertTrue(output.filtered_details.size() == 1 &&
+                       output.filtered_details[0].source == "YOLO",
+                   "YOLO source selection should hide filtered PatchCore details")) return 1;
+
+    context.draw_filtered_defect_source = InspectionConfig::FilteredDefectSource::PatchCore;
+    InspectionDLL::Internal::ComposeOutputWithDefectFilter(
+        patchcore, yolo, gray.size(), gray, gray, output, context);
+    if (AssertTrue(output.filtered_details.size() == 1 &&
+                       output.filtered_details[0].source == "PatchCore",
+                   "PatchCore source selection should hide filtered YOLO details")) return 1;
+
+    context.draw_filtered_defect_source = InspectionConfig::FilteredDefectSource::All;
+
     context.aa_filter.enable = false;
     context.iqt_filter.enable = true;
     context.iqt_filter.categories = {"BrightStripes"};
@@ -785,6 +804,7 @@ int TestAaConfigParsing() {
                << "patchcore_yolo_iou_threshold=0.25\n"
                << "contrast_mode=2\n"
                << "draw_filtered_defects=1\n"
+               << "draw_filtered_defect_source=yolo\n"
                << "[AA]\n"
                << "enabled=1\n"
                << "center_y_min=100.5\n"
@@ -909,6 +929,9 @@ int TestAaConfigParsing() {
                    "contrast calculation mode should be parsed")) return 1;
     if (AssertTrue(config.draw_filtered_defects,
                    "filtered-defect drawing flag should be parsed")) return 1;
+    if (AssertTrue(config.draw_filtered_defect_source ==
+                       InspectionConfig::FilteredDefectSource::Yolo,
+                   "filtered-defect source should be parsed")) return 1;
     if (AssertTrue(config.aa_filter.enable, "AA config enabled flag should be parsed")) return 1;
     if (AssertTrue(config.aa_filter.center_y_min == 100.5f &&
                    config.aa_filter.center_y_max == 200.5f,

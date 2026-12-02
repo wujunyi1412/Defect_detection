@@ -372,6 +372,10 @@ bool ValidateConfig(const InspectionConfigData& out, std::string& err) {
         err = "post.contrast_mode must be one of: 0, 1, 2";
         return false;
     }
+    if (out.draw_filtered_defect_source == FilteredDefectSource::Invalid) {
+        err = "post.draw_filtered_defect_source must be one of: all, yolo, patchcore";
+        return false;
+    }
     if (!ValidateColorChannel(out.defect_mask_color_r, "post.defect_mask_color_r", err)) return false;
     if (!ValidateColorChannel(out.defect_mask_color_g, "post.defect_mask_color_g", err)) return false;
     if (!ValidateColorChannel(out.defect_mask_color_b, "post.defect_mask_color_b", err)) return false;
@@ -663,6 +667,17 @@ bool LoadInspectionConfig(const std::string& config_path, InspectionConfigData& 
     out.draw_box_details = GetBoolOr(ini, "post", "draw_box_details", out.draw_box_details);
     out.draw_filtered_defects = GetBoolOr(
         ini, "post", "draw_filtered_defects", out.draw_filtered_defects);
+    const std::string filtered_source = ToLowerCopy(TrimCopy(GetStringOr(
+        ini, "post", "draw_filtered_defect_source", "all")));
+    if (filtered_source == "all" || filtered_source == "both") {
+        out.draw_filtered_defect_source = FilteredDefectSource::All;
+    } else if (filtered_source == "yolo") {
+        out.draw_filtered_defect_source = FilteredDefectSource::Yolo;
+    } else if (filtered_source == "patchcore") {
+        out.draw_filtered_defect_source = FilteredDefectSource::PatchCore;
+    } else {
+        out.draw_filtered_defect_source = FilteredDefectSource::Invalid;
+    }
     out.draw_defect_mask = GetBoolOr(ini, "post", "draw_defect_mask", out.draw_defect_mask);
     out.concat_original_image = GetBoolOr(ini, "post", "concat_original_image", out.concat_original_image);
     out.defect_mask_color_r = GetIntOr(ini, "post", "defect_mask_color_r", out.defect_mask_color_r);

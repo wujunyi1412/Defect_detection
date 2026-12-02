@@ -40,6 +40,13 @@ enum class ContrastFilterDirection {
     Invalid,
 };
 
+enum class FilteredDefectSource {
+    All,
+    Yolo,
+    PatchCore,
+    Invalid,
+};
+
 struct CategoryFilterConfig {
     bool enable = true;
     float confidence_threshold = 0.0f;
@@ -197,6 +204,7 @@ struct InspectionConfigData {
     bool expand_defect_box = false;
     bool draw_box_details = true;
     bool draw_filtered_defects = false;
+    FilteredDefectSource draw_filtered_defect_source = FilteredDefectSource::All;
     bool draw_defect_mask = false;
     bool concat_original_image = false;
     int defect_mask_color_r = 255;

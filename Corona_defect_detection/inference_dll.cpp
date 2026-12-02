@@ -46,6 +46,8 @@ public:
     bool expand_defect_box_ = false;
     bool draw_box_details_ = true;
     bool draw_filtered_defects_ = false;
+    InspectionConfig::FilteredDefectSource draw_filtered_defect_source_ =
+        InspectionConfig::FilteredDefectSource::All;
     bool concat_original_image_ = false;
     bool yolo_enabled_ = true;
     bool patchcore_enabled_ = true;
@@ -75,6 +77,7 @@ public:
         context.score_threshold = score_threshold_;
         context.patchcore_yolo_iou_threshold = patchcore_yolo_iou_threshold_;
         context.draw_filtered_defects = draw_filtered_defects_;
+        context.draw_filtered_defect_source = draw_filtered_defect_source_;
         context.contrast_mode = contrast_mode_;
         context.abnormal_filter = abnormal_filter_;
         context.category_filters = category_filters_;
@@ -126,6 +129,7 @@ bool InspectionEngine::Initialize(const std::string& config_path) {
     pImpl->expand_defect_box_ = config.expand_defect_box;
     pImpl->draw_box_details_ = config.draw_box_details;
     pImpl->draw_filtered_defects_ = config.draw_filtered_defects;
+    pImpl->draw_filtered_defect_source_ = config.draw_filtered_defect_source;
     pImpl->concat_original_image_ = config.concat_original_image;
     pImpl->yolo_enabled_ = config.yolo_enabled;
     pImpl->patchcore_enabled_ = config.patchcore_enabled;

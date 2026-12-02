@@ -10,6 +10,8 @@ struct ResultComposeContext {
     float score_threshold = 1.4f;
     float patchcore_yolo_iou_threshold = 0.0f;
     bool draw_filtered_defects = false;
+    InspectionConfig::FilteredDefectSource draw_filtered_defect_source =
+        InspectionConfig::FilteredDefectSource::All;
     ContrastCalculationMode contrast_mode = ContrastCalculationMode::AdaptiveLocalPlane;
     InspectionConfig::AaFilterConfig aa_filter;
     InspectionConfig::IqtFilterConfig iqt_filter;
