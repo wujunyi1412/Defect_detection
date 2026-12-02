@@ -138,7 +138,7 @@ Corona_defect_detection/
 
 完整的区间边界、关闭方式和三/四组参数关系见 [`YOLO_TIERED_FILTER_LOGIC.md`](YOLO_TIERED_FILTER_LOGIC.md)。
 
-`[post] draw_filtered_defects=1` 时，最终标注图还会显示被类别阈值、PatchCore 阈值、模型间 IoU、AA 或 IQT 过滤掉的候选框。过滤结果仅用于诊断绘图，不会进入正式 `details`，也不会改变 OK/NG 判定。过滤掉的 YOLO 使用橙色细框，PatchCore 使用蓝色细框；开启 `draw_box_details` 后会标注来源和过滤原因，其中 YOLO 还会显示置信度、宽、高、对比度和面积，PatchCore 保持简略信息。
+`[post] draw_filtered_defects=1` 时，最终标注图还会显示被类别阈值、PatchCore 阈值、模型间 IoU、AA 或 IQT 过滤掉的候选框。过滤结果仅用于诊断绘图，不会进入正式 `details`，也不会改变 OK/NG 判定。所有被过滤的 YOLO/PatchCore 缺陷统一使用绿色显示；开启 `draw_box_details` 后，文字与正常检出时保持相同格式，只显示类别、置信度/分数、对比度、面积和宽高，不显示过滤来源或原因。
 
 ### 6. internal/ — 后处理模块
 

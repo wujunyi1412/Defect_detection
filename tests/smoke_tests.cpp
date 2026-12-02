@@ -77,6 +77,48 @@ int TestFloatOverlayFileIs8Bit() {
     return 0;
 }
 
+int TestFilteredOverlayUsesGreenAndDetectionLabels() {
+    InspectionDLL::DetectionResult detail{};
+    detail.name = "Stain";
+    detail.x = 30.0f;
+    detail.y = 30.0f;
+    detail.w = 12.0f;
+    detail.h = 13.0f;
+    detail.score = 0.456f;
+    detail.contrast = 1.234f;
+    detail.area = 78;
+
+    const auto lines = InspectionOverlay::BuildDetectionLabelLinesForTest(detail, 12, 13);
+    if (AssertTrue(lines.size() == 3 &&
+                       lines[0] == "Stain Conf:0.456" &&
+                       lines[1] == "Contrast:1.23 Area:78" &&
+                       lines[2] == "W:12 H:13",
+                   "filtered labels should use the normal detection information format")) return 1;
+
+    cv::Mat input(80, 80, CV_32FC1, cv::Scalar(0));
+    InspectionDLL::InferenceResult result{};
+    result.result = "OK";
+    result.filtered_details.push_back({detail, "YOLO", "tiered_threshold"});
+    InspectionDLL::MaskOverlayOptions mask_options;
+    const std::filesystem::path output_path =
+        std::filesystem::temp_directory_path() / "corona_filtered_overlay_smoke.png";
+    std::string error;
+    const bool saved = InspectionOverlay::RenderResultOverlayToFile(
+        input.ptr<float>(0), input.cols, input.rows, result,
+        true, false, false, mask_options, false,
+        output_path.string().c_str(), error);
+    if (AssertTrue(saved, "filtered overlay export should succeed: " + error)) return 1;
+
+    const cv::Mat output = cv::imread(output_path.string(), cv::IMREAD_COLOR);
+    std::error_code remove_error;
+    std::filesystem::remove(output_path, remove_error);
+    if (AssertTrue(!output.empty(), "filtered overlay should be readable")) return 1;
+    const cv::Vec3b pixel = output.at<cv::Vec3b>(30, 30);
+    if (AssertTrue(pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0,
+                   "all filtered defect boxes should be pure green")) return 1;
+    return 0;
+}
+
 int TestConfigDefaults() {
     InspectionConfig::InspectionConfigData cfg;
     if (AssertTrue(cfg.yolo_enabled, "yolo_enabled default should be true")) return 1;
@@ -1440,6 +1482,7 @@ int TestTieredYoloContrastAndSizeFiltering() {
 int main() {
     if (TestOverlayTextFit()) return 1;
     if (TestFloatOverlayFileIs8Bit()) return 1;
+    if (TestFilteredOverlayUsesGreenAndDetectionLabels()) return 1;
     if (TestConfigDefaults()) return 1;
     if (TestBrightDefectRefinement()) return 1;
     if (TestMaskGuidedDefectRefinement()) return 1;

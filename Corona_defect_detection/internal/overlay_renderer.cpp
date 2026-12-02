@@ -132,6 +132,38 @@ void DrawLabelBlock(
     }
 }
 
+std::vector<std::string> BuildDetectionLabelLines(
+    const InspectionDLL::DetectionResult& detail,
+    int width,
+    int height) {
+    const std::string name = detail.name.empty() ? "defect" : detail.name;
+    std::vector<std::string> lines;
+    lines.reserve(3);
+    {
+        std::ostringstream oss;
+        oss << name << ' ';
+        if (name == "Abnormal") {
+            oss << "Score:";
+        } else {
+            oss << "Conf:";
+        }
+        oss << std::fixed << std::setprecision(3) << detail.score;
+        lines.push_back(oss.str());
+    }
+    {
+        std::ostringstream oss;
+        oss << "Contrast:" << std::fixed << std::setprecision(2)
+            << detail.contrast << " Area:" << detail.area;
+        lines.push_back(oss.str());
+    }
+    {
+        std::ostringstream oss;
+        oss << "W:" << width << " H:" << height;
+        lines.push_back(oss.str());
+    }
+    return lines;
+}
+
 cv::Mat BuildFullImageMask(const cv::Mat& source, const cv::Rect& detection, const cv::Size& image_size) {
     if (source.empty() || source.channels() != 1 || detection.empty()) return {};
 
@@ -285,33 +317,8 @@ bool RenderResultOverlayToHalconHandle(
             }
 
             if (draw_box_details) {
-                std::string name = d.name;
-                if (name.empty()) name = "defect";
-
-                std::vector<std::string> lines;
-                lines.reserve(3);
-                {
-                    std::ostringstream oss;
-                    oss << name << " ";
-                    if (name == "Abnormal") {
-                        oss << "Score:" << std::fixed << std::setprecision(3) << d.score;
-                    } else {
-                        oss << "Conf:" << std::fixed << std::setprecision(3) << d.score;
-                    }
-                    lines.push_back(oss.str());
-                }
-                {
-                    std::ostringstream oss;
-                    oss << "Contrast:" << std::fixed << std::setprecision(2) << d.contrast << " Area:" << d.area;
-                    lines.push_back(oss.str());
-                }
-                {
-                    std::ostringstream oss;
-                    oss << "W:" << w << " H:" << h;
-                    lines.push_back(oss.str());
-                }
-
-                DrawLabelBlock(vis, r, lines, color, width, height);
+                DrawLabelBlock(
+                    vis, r, BuildDetectionLabelLines(d, w, h), color, width, height);
             }
         }
 
@@ -327,10 +334,7 @@ bool RenderResultOverlayToHalconHandle(
             r &= cv::Rect(0, 0, width, height);
             if (r.empty()) continue;
 
-            const bool is_patchcore = filtered.source == "PatchCore";
-            const cv::Scalar filtered_color = is_patchcore
-                ? cv::Scalar(255, 180, 0)
-                : cv::Scalar(0, 215, 255);
+            const cv::Scalar filtered_color(0, 255, 0);
             if (draw_defect_box) {
                 const cv::Rect draw_r = expand_defect_box
                     ? ExpandDefectRect(r, vis.size())
@@ -339,25 +343,9 @@ bool RenderResultOverlayToHalconHandle(
             }
 
             if (draw_box_details) {
-                std::vector<std::string> lines;
-                lines.reserve(is_patchcore ? 2 : 4);
-                std::string name = d.name.empty() ? "defect" : d.name;
-                lines.push_back("Filtered " + filtered.source + ": " + name);
-                std::ostringstream oss;
-                oss << filtered.reason << " Score:" << std::fixed
-                    << std::setprecision(3) << d.score;
-                lines.push_back(oss.str());
-                if (!is_patchcore) {
-                    std::ostringstream measurement;
-                    measurement << "Contrast:" << std::fixed << std::setprecision(2)
-                                << d.contrast << " Area:" << d.area;
-                    lines.push_back(measurement.str());
-
-                    std::ostringstream dimensions;
-                    dimensions << "W:" << w << " H:" << h;
-                    lines.push_back(dimensions.str());
-                }
-                DrawLabelBlock(vis, r, lines, filtered_color, width, height);
+                DrawLabelBlock(
+                    vis, r, BuildDetectionLabelLines(d, w, h),
+                    filtered_color, width, height);
             }
         }
 
@@ -491,6 +479,13 @@ std::string FitTextToWidthForTest(const std::string& text, int max_width, double
 
 cv::Rect ExpandDefectRectForTest(const cv::Rect& rect, const cv::Size& image_size) {
     return ExpandDefectRect(rect, image_size);
+}
+
+std::vector<std::string> BuildDetectionLabelLinesForTest(
+    const InspectionDLL::DetectionResult& detail,
+    int width,
+    int height) {
+    return BuildDetectionLabelLines(detail, width, height);
 }
 
 }  // namespace InspectionOverlay

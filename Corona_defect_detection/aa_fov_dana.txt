@@ -1,0 +1,13 @@
+zones = {  # from Dana, 20260308
+    "zoneA"        : {"type":"circle", "center:deg|xy": [0, 0], "radius:deg|size": 7.5},        #[15 degree circile]
+    "zone10d"      : {"type":"circle", "center:deg|xy": [0, 0], "radius:deg|size": 5.0},        #[10 degree circile]
+    "FFOV"         : {"type":"rect", "center:deg|xy": [ 0.04,   0.26], "size:deg|size": [ 21, 27.5]},
+    "zoneP"        : {"type":"rect", "center:deg|xy": [ 0.04,   0.26], "size:deg|size": [ 21, 27.5]},
+    "zoneP_90p"    : {"type":"rect", "center:deg|xy": [ 0.04,   0.26], "size:deg|size": [ 21, 27.5], "area_scale": 0.9}, #90% of FFOV area
+    "zoneBino"     : {"type":"rect", "center:deg|xy": [ 0.00,   0.00], "size:deg|size": [ 20.8, 26.7]},
+    "zoneBino_90p" : {"type":"rect", "center:deg|xy": [ 0.00,   0.00], "size:deg|size": [ 20.8, 26.7], "area_scale": 0.9},
+    "zoneMono"     : {"type":"rect", "center:deg|xy": [ 0.00,   6.85], "size:deg|size": [ 20.8, 14.5]},
+    "zoneMono_90p" : {"type":"rect", "center:deg|xy": [ 0.00,   6.85], "size:deg|size": [ 20.8, 14.5], "area_scale": 0.9},
+    "zoneP_15d"    : {"type":"rect", "center:deg|xy": [ 0.04,   0.26], "size:deg|size": [ 21, 27.5], "cutout":{"type": "circle", "center:deg|xy": [0, 0], "radius:deg|size": 7.5}},     #zoneP - zoneD15
+    "CBC_zone"     : {"type": "polygon", "vertex:deg|xy": [[-10.423, 13.872], [10.503, 13.872], [10.503, -13.352], [-10.423, -13.352]]},
+}

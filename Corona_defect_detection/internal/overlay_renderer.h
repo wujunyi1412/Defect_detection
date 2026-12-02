@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "inference_dll.h"
 
@@ -36,5 +37,10 @@ bool RenderResultOverlayToFile(
 std::string FitTextToWidthForTest(const std::string& text, int max_width, double font_scale, int thickness);
 
 cv::Rect ExpandDefectRectForTest(const cv::Rect& rect, const cv::Size& image_size);
+
+std::vector<std::string> BuildDetectionLabelLinesForTest(
+    const InspectionDLL::DetectionResult& detail,
+    int width,
+    int height);
 
 }  // namespace InspectionOverlay
