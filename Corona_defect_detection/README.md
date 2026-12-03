@@ -119,6 +119,7 @@ Corona_defect_detection/
 [yolo]            # YOLO 阈值 & NMS 模式
 [patchcore]       # PatchCore 阈值
 [post]            # 后处理与输出图配置（concat_original_image=1 时左原图、右标注图）
+[board_zone_filter] # zoneP 配准与最后一级 zoneMono mask 过滤
 [AA]              # YOLO 最终结果的中心 Y +（宽高比或最大宽度）及位置/尺寸过滤
 [IQT]             # 与 AA 独立配置的中心 Y/宽高比/宽度过滤（在 PatchCore/YOLO IoU 过滤后执行）
 [Abormal_config]  # Abnormal 类别过滤器（双阈值：score + area）
@@ -139,6 +140,8 @@ Corona_defect_detection/
 完整的区间边界、关闭方式和三/四组参数关系见 [`YOLO_TIERED_FILTER_LOGIC.md`](YOLO_TIERED_FILTER_LOGIC.md)。
 
 `[post] draw_filtered_defects=1` 时，最终标注图还会显示被类别阈值、PatchCore 阈值、模型间 IoU、AA 或 IQT 过滤掉的候选框。`draw_filtered_defect_source=all|yolo|patchcore` 可选择显示全部来源、仅 YOLO 或仅 PatchCore；缺省为 `all`，兼容旧配置。过滤结果仅用于诊断绘图，不会进入正式 `details`，也不会改变 OK/NG 判定。所有被过滤缺陷统一使用绿色显示；开启 `draw_box_details` 后，文字与正常检出时保持相同格式，不显示过滤来源或原因。
+
+`[board_zone_filter]` 启用后作为所有现有过滤之后的最后一级 ROI：定位成功时用 zoneP 建立单应关系并投影 zoneMono；定位失败时直接使用输入图左半幅，`fallback_mono_inset_ratio=0` 表示不收缩。缺陷 mask 只要与最终 Mono 有像素相交，就按交集重算框、面积和对比度并复检类别阈值，最终 OK/NG 只看区内结果。Mono 使用纯蓝色 1 px 线绘制。完整参数与模块说明见 [`BOARD_ZONE_FILTER_DESIGN.md`](BOARD_ZONE_FILTER_DESIGN.md)。
 
 ### 6. internal/ — 后处理模块
 

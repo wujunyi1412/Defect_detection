@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(Corona_defect_detection VERSION 3.1.10 LANGUAGES CXX)
+project(Corona_defect_detection VERSION 3.1.11 LANGUAGES CXX)
 
 include(CTest)
 add_subdirectory(evaluation_metrics)
@@ -105,6 +105,8 @@ set(DLL_SOURCES
     Corona_defect_detection/inference_c_api.cpp
     Corona_defect_detection/inference_dll.cpp                    
     Corona_defect_detection/internal/overlay_renderer.cpp
+    Corona_defect_detection/internal/board_zone_locator.cpp
+    Corona_defect_detection/internal/board_zone_filter.cpp
     Corona_defect_detection/internal/image_utils.cpp
     Corona_defect_detection/internal/image_utils_adaptive.cpp
     Corona_defect_detection/internal/image_utils_global_fov.cpp
@@ -134,6 +136,8 @@ set(DLL_HEADERS
     Corona_defect_detection/inference_dll.h
     Corona_defect_detection/inference_c_api.h
     Corona_defect_detection/internal/overlay_renderer.h
+    Corona_defect_detection/internal/board_zone_locator.h
+    Corona_defect_detection/internal/board_zone_filter.h
     Corona_defect_detection/internal/image_utils.h
     Corona_defect_detection/internal/aa_yolo_filter.h
     Corona_defect_detection/internal/iqt_yolo_filter.h
@@ -272,6 +276,8 @@ if(BUILD_SMOKE_TESTS)
         logging/logger.cpp
         profiling/performance_timer.cpp
         Corona_defect_detection/internal/overlay_renderer.cpp
+        Corona_defect_detection/internal/board_zone_locator.cpp
+        Corona_defect_detection/internal/board_zone_filter.cpp
         Corona_defect_detection/internal/image_utils.cpp
         Corona_defect_detection/internal/image_utils_adaptive.cpp
         Corona_defect_detection/internal/image_utils_global_fov.cpp

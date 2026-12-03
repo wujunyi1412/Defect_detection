@@ -282,6 +282,18 @@ bool RenderResultOverlayToHalconHandle(
             );
         }
 
+        if (result.draw_zone_mono && result.zone_mono_valid &&
+            result.zone_mono_polygon.size() >= 3) {
+            std::vector<cv::Point> zone_polygon;
+            zone_polygon.reserve(result.zone_mono_polygon.size());
+            for (const auto& point : result.zone_mono_polygon) {
+                zone_polygon.emplace_back(cvRound(point.x), cvRound(point.y));
+            }
+            const std::vector<std::vector<cv::Point>> polygons = {zone_polygon};
+            cv::polylines(
+                vis, polygons, true, cv::Scalar(255, 0, 0), 1, cv::LINE_8);
+        }
+
         const size_t det_n = result.details.size();
         if (mask_options.enabled && mask_options.alpha > 0.0f) {
             for (size_t i = 0; i < det_n; ++i) {

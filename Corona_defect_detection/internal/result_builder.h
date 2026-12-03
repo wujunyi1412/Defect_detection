@@ -1,6 +1,7 @@
 #pragma once
 
 #include "config.h"
+#include "board_zone_locator.h"
 #include "patchcore_postprocess.h"
 #include "yolo_postprocess.h"
 
@@ -18,6 +19,7 @@ struct ResultComposeContext {
     InspectionConfig::AbnormalFilterConfig abnormal_filter;
     InspectionConfig::CategoryFilterMap category_filters = InspectionConfig::DefaultCategoryFilters();
     InspectionConfig::CategoryNameMap category_name_mapping;
+    BoardZoneRegistration board_zone_registration;
 };
 
 void ComposeOutput(const PatchCoreDerived& pc,

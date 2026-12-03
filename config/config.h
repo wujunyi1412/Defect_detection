@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -182,6 +183,35 @@ struct YoloLargeBoxShrinkConfig {
     float ratio = 0.05f;
 };
 
+struct BoardZoneFilterConfig {
+    bool enable = false;
+    int board_width_px = 576;
+    int board_height_px = 768;
+    float efl_mm = 4.29f;
+    float pixel_size_um = 2.8f;
+    int board_rotation_to_image = 90;
+
+    float zonep_center_x_deg = 0.04f;
+    float zonep_center_y_deg = 0.26f;
+    float zonep_width_deg = 21.0f;
+    float zonep_height_deg = 27.5f;
+    float zonemono_center_x_deg = 0.0f;
+    float zonemono_center_y_deg = 6.85f;
+    float zonemono_width_deg = 20.8f;
+    float zonemono_height_deg = 14.5f;
+
+    float min_registration_confidence = 0.80f;
+    bool fixed_calibration_enable = false;
+    int fixed_calibration_image_width = 0;
+    int fixed_calibration_image_height = 0;
+    // Input-image zoneP corners in TL, TR, BR, BL order.
+    std::array<float, 8> fixed_zonep_corners = {};
+    // On registration failure, use the input image's left half as zoneMono.
+    // The ratio is applied independently to every edge of that half; 0 means no inset.
+    float fallback_mono_inset_ratio = 0.0f;
+    bool draw_zonemono = true;
+};
+
 struct InspectionConfigData {
     bool yolo_enabled = true;
     bool patchcore_enabled = true;
@@ -194,6 +224,7 @@ struct InspectionConfigData {
     float yolo_iou_threshold = 0.2f;
     bool yolo_nms_class_aware = false;
     YoloLargeBoxShrinkConfig yolo_large_box_shrink;
+    BoardZoneFilterConfig board_zone_filter;
     int ort_intra_threads = 4;
     float patchcore_score_threshold = 1.4f;
     float patchcore_area_threshold = 1.4f;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <sstream>
 #include <vector>
@@ -372,6 +373,79 @@ bool ValidateConfig(const InspectionConfigData& out, std::string& err) {
         err = "post.contrast_mode must be one of: 0, 1, 2";
         return false;
     }
+    if (out.board_zone_filter.enable) {
+        const auto& board = out.board_zone_filter;
+        if (board.board_width_px <= 0 || board.board_height_px <= 0 ||
+            !std::isfinite(board.efl_mm) || board.efl_mm <= 0.0f ||
+            !std::isfinite(board.pixel_size_um) || board.pixel_size_um <= 0.0f) {
+            err = "board_zone_filter board dimensions, efl_mm, and pixel_size_um must be > 0";
+            return false;
+        }
+        if (board.board_rotation_to_image != 90) {
+            err = "board_zone_filter.board_rotation_to_image must be 90";
+            return false;
+        }
+        const std::array<float, 8> zone_values = {
+            board.zonep_center_x_deg, board.zonep_center_y_deg,
+            board.zonep_width_deg, board.zonep_height_deg,
+            board.zonemono_center_x_deg, board.zonemono_center_y_deg,
+            board.zonemono_width_deg, board.zonemono_height_deg};
+        if (!std::all_of(zone_values.begin(), zone_values.end(),
+                         [](float value) { return std::isfinite(value); }) ||
+            board.zonep_width_deg <= 0.0f || board.zonep_height_deg <= 0.0f ||
+            board.zonemono_width_deg <= 0.0f || board.zonemono_height_deg <= 0.0f) {
+            err = "board_zone_filter zone values must be finite and width/height values must be > 0";
+            return false;
+        }
+        const auto valid_angle_interval = [](float center, float extent) {
+            return std::abs(center - extent * 0.5f) < 89.0f &&
+                   std::abs(center + extent * 0.5f) < 89.0f;
+        };
+        if (!valid_angle_interval(board.zonep_center_x_deg, board.zonep_width_deg) ||
+            !valid_angle_interval(board.zonep_center_y_deg, board.zonep_height_deg) ||
+            !valid_angle_interval(board.zonemono_center_x_deg, board.zonemono_width_deg) ||
+            !valid_angle_interval(board.zonemono_center_y_deg, board.zonemono_height_deg)) {
+            err = "board_zone_filter zone angle edges must be within (-89, 89) degrees";
+            return false;
+        }
+        if (board.min_registration_confidence < 0.0f ||
+            board.min_registration_confidence > 1.0f) {
+            err = "board_zone_filter.min_registration_confidence must be in [0, 1]";
+            return false;
+        }
+        if (!std::isfinite(board.fallback_mono_inset_ratio) ||
+            board.fallback_mono_inset_ratio < 0.0f ||
+            board.fallback_mono_inset_ratio >= 0.5f) {
+            err = "board_zone_filter.fallback_mono_inset_ratio must be in [0, 0.5)";
+            return false;
+        }
+        if (board.fixed_calibration_enable) {
+            if (board.fixed_calibration_image_width <= 0 ||
+                board.fixed_calibration_image_height <= 0) {
+                err = "board_zone_filter fixed calibration image size must be > 0";
+                return false;
+            }
+            for (float coordinate : board.fixed_zonep_corners) {
+                if (!std::isfinite(coordinate)) {
+                    err = "board_zone_filter fixed zoneP corners must be finite";
+                    return false;
+                }
+            }
+            double twice_area = 0.0;
+            for (size_t i = 0; i < 4; ++i) {
+                const size_t next = (i + 1) % 4;
+                twice_area +=
+                    static_cast<double>(board.fixed_zonep_corners[i * 2]) *
+                        board.fixed_zonep_corners[next * 2 + 1] -
+                    static_cast<double>(board.fixed_zonep_corners[next * 2]) *
+                        board.fixed_zonep_corners[i * 2 + 1];
+            }
+            if (std::abs(twice_area) <= 2.0) {
+                err = "board_zone_filter fixed zoneP corners must form a non-zero-area quadrilateral";
+                return false;
+            }
+        }
+    }
     if (out.draw_filtered_defect_source == FilteredDefectSource::Invalid) {
         err = "post.draw_filtered_defect_source must be one of: all, yolo, patchcore";
         return false;
@@ -684,6 +758,43 @@ bool LoadInspectionConfig(const std::string& config_path, InspectionConfigData& 
     out.defect_mask_color_g = GetIntOr(ini, "post", "defect_mask_color_g", out.defect_mask_color_g);
     out.defect_mask_color_b = GetIntOr(ini, "post", "defect_mask_color_b", out.defect_mask_color_b);
     out.defect_mask_alpha = GetFloatOr(ini, "post", "defect_mask_alpha", out.defect_mask_alpha);
+
+    auto& board = out.board_zone_filter;
+    board.enable = GetBoolOr(ini, "board_zone_filter", "enabled", board.enable);
+    board.board_width_px = GetIntOr(ini, "board_zone_filter", "board_width_px", board.board_width_px);
+    board.board_height_px = GetIntOr(ini, "board_zone_filter", "board_height_px", board.board_height_px);
+    board.efl_mm = GetFloatOr(ini, "board_zone_filter", "efl_mm", board.efl_mm);
+    board.pixel_size_um = GetFloatOr(ini, "board_zone_filter", "pixel_size_um", board.pixel_size_um);
+    board.board_rotation_to_image = GetIntOr(
+        ini, "board_zone_filter", "board_rotation_to_image", board.board_rotation_to_image);
+    board.zonep_center_x_deg = GetFloatOr(ini, "board_zone_filter", "zonep_center_x_deg", board.zonep_center_x_deg);
+    board.zonep_center_y_deg = GetFloatOr(ini, "board_zone_filter", "zonep_center_y_deg", board.zonep_center_y_deg);
+    board.zonep_width_deg = GetFloatOr(ini, "board_zone_filter", "zonep_width_deg", board.zonep_width_deg);
+    board.zonep_height_deg = GetFloatOr(ini, "board_zone_filter", "zonep_height_deg", board.zonep_height_deg);
+    board.zonemono_center_x_deg = GetFloatOr(ini, "board_zone_filter", "zonemono_center_x_deg", board.zonemono_center_x_deg);
+    board.zonemono_center_y_deg = GetFloatOr(ini, "board_zone_filter", "zonemono_center_y_deg", board.zonemono_center_y_deg);
+    board.zonemono_width_deg = GetFloatOr(ini, "board_zone_filter", "zonemono_width_deg", board.zonemono_width_deg);
+    board.zonemono_height_deg = GetFloatOr(ini, "board_zone_filter", "zonemono_height_deg", board.zonemono_height_deg);
+    board.min_registration_confidence = GetFloatOr(
+        ini, "board_zone_filter", "min_registration_confidence", board.min_registration_confidence);
+    board.fixed_calibration_enable = GetBoolOr(
+        ini, "board_zone_filter", "fixed_calibration_enabled", board.fixed_calibration_enable);
+    board.fixed_calibration_image_width = GetIntOr(
+        ini, "board_zone_filter", "fixed_calibration_image_width", board.fixed_calibration_image_width);
+    board.fixed_calibration_image_height = GetIntOr(
+        ini, "board_zone_filter", "fixed_calibration_image_height", board.fixed_calibration_image_height);
+    for (int i = 0; i < 4; ++i) {
+        board.fixed_zonep_corners[static_cast<size_t>(i * 2)] = GetFloatOr(
+            ini, "board_zone_filter", "fixed_zonep_corner_" + std::to_string(i) + "_x",
+            board.fixed_zonep_corners[static_cast<size_t>(i * 2)]);
+        board.fixed_zonep_corners[static_cast<size_t>(i * 2 + 1)] = GetFloatOr(
+            ini, "board_zone_filter", "fixed_zonep_corner_" + std::to_string(i) + "_y",
+            board.fixed_zonep_corners[static_cast<size_t>(i * 2 + 1)]);
+    }
+    board.fallback_mono_inset_ratio = GetFloatOr(
+        ini, "board_zone_filter", "fallback_mono_inset_ratio",
+        board.fallback_mono_inset_ratio);
+    board.draw_zonemono = GetBoolOr(ini, "board_zone_filter", "draw_zonemono", board.draw_zonemono);
     out.log_enabled = GetBoolOr(ini, "log", "enabled", out.log_enabled);
     out.log_level = GetStringOr(ini, "log", "level", out.log_level);
     out.log_to_stderr = GetBoolOr(ini, "log", "log_to_stderr", out.log_to_stderr);

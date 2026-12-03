@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "aa_yolo_filter.h"
+#include "board_zone_filter.h"
 #include "dark_defect_refiner.h"
 #include "image_utils.h"
 #include "iqt_yolo_filter.h"
@@ -181,6 +182,9 @@ void ComposeOutput(const PatchCoreDerived& pc,
                    InferenceResult& output,
                    const ResultComposeContext& context) {
     output.filtered_details.clear();
+    output.zone_mono_valid = false;
+    output.draw_zone_mono = false;
+    output.zone_mono_polygon.clear();
     std::vector<DetectionResult> yolo_details_filtered = yolo.details;
     ApplyAaYoloFilter(yolo_details_filtered, context.aa_filter);
 
@@ -268,6 +272,9 @@ void ComposeOutputWithDefectFilter(const PatchCoreDerived& pc,
                                    InferenceResult& output,
                                    const ResultComposeContext& context) {
     output.filtered_details.clear();
+    output.zone_mono_valid = false;
+    output.draw_zone_mono = false;
+    output.zone_mono_polygon.clear();
     auto record_filtered = [&](const DetectionResult& detail,
                                const char* source,
                                const char* reason) {
@@ -432,6 +439,19 @@ void ComposeOutputWithDefectFilter(const PatchCoreDerived& pc,
     for (const auto& detail : removed_by_aa) record_filtered(detail, "YOLO", "AA");
     for (const auto& detail : removed_by_iqt) record_filtered(detail, "YOLO", "IQT");
 
+    ApplyBoardZoneFinalFilter(
+        yolo_details_filtered,
+        pc_details_filtered,
+        output.filtered_details,
+        context.board_zone_registration,
+        gray_yolo,
+        gray_patchcore,
+        context.contrast_mode,
+        context.category_filters,
+        context.abnormal_filter,
+        draw_filtered_yolo,
+        draw_filtered_patchcore);
+
     const bool has_yolo_detections = !yolo_details_filtered.empty();
     const bool has_patchcore_detections = !pc_details_filtered.empty();
 
@@ -461,6 +481,11 @@ void ComposeOutputWithDefectFilter(const PatchCoreDerived& pc,
     }
     output.details.insert(output.details.end(), pc_details_filtered.begin(), pc_details_filtered.end());
     output.details.insert(output.details.end(), yolo_details_filtered.begin(), yolo_details_filtered.end());
+    output.zone_mono_valid = context.board_zone_registration.valid;
+    output.zone_mono_polygon = context.board_zone_registration.zonemono_polygon;
+    output.draw_zone_mono = context.board_zone_registration.enabled &&
+        context.board_zone_registration.valid &&
+        context.board_zone_registration.draw_zonemono;
 }
 
 }  // namespace InspectionDLL::Internal

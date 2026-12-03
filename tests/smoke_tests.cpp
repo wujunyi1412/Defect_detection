@@ -9,6 +9,8 @@
 
 #include "config.h"
 #include "internal/aa_yolo_filter.h"
+#include "internal/board_zone_filter.h"
+#include "internal/board_zone_locator.h"
 #include "internal/dark_defect_refiner.h"
 #include "internal/iqt_yolo_filter.h"
 #include "internal/image_utils.h"
@@ -99,6 +101,10 @@ int TestFilteredOverlayUsesGreenAndDetectionLabels() {
     InspectionDLL::InferenceResult result{};
     result.result = "OK";
     result.filtered_details.push_back({detail, "YOLO", "tiered_threshold"});
+    result.zone_mono_valid = true;
+    result.draw_zone_mono = true;
+    result.zone_mono_polygon = {
+        {5.0f, 50.0f}, {70.0f, 50.0f}, {70.0f, 70.0f}, {5.0f, 70.0f}};
     InspectionDLL::MaskOverlayOptions mask_options;
     const std::filesystem::path output_path =
         std::filesystem::temp_directory_path() / "corona_filtered_overlay_smoke.png";
@@ -116,6 +122,9 @@ int TestFilteredOverlayUsesGreenAndDetectionLabels() {
     const cv::Vec3b pixel = output.at<cv::Vec3b>(30, 30);
     if (AssertTrue(pixel[0] == 0 && pixel[1] == 255 && pixel[2] == 0,
                    "all filtered defect boxes should be pure green")) return 1;
+    const cv::Vec3b zone_pixel = output.at<cv::Vec3b>(50, 5);
+    if (AssertTrue(zone_pixel[0] == 255 && zone_pixel[1] == 0 && zone_pixel[2] == 0,
+                   "zoneMono outline should be one-pixel pure blue")) return 1;
     return 0;
 }
 
@@ -128,6 +137,13 @@ int TestConfigDefaults() {
     if (AssertTrue(cfg.contrast_mode == 1,
                    "adaptive contrast calculation should remain the default")) return 1;
     if (AssertTrue(!cfg.aa_filter.enable, "AA filter default should be disabled")) return 1;
+    if (AssertTrue(!cfg.board_zone_filter.enable &&
+                       cfg.board_zone_filter.board_width_px == 576 &&
+                       cfg.board_zone_filter.board_height_px == 768 &&
+                       cfg.board_zone_filter.efl_mm == 4.29f &&
+                       cfg.board_zone_filter.pixel_size_um == 2.8f &&
+                       cfg.board_zone_filter.fallback_mono_inset_ratio == 0.0f,
+                   "board-zone defaults should match the confirmed target")) return 1;
     if (AssertTrue(cfg.draw_filtered_defect_source ==
                        InspectionConfig::FilteredDefectSource::All,
                    "filtered-defect source should default to all")) return 1;
@@ -157,6 +173,208 @@ int TestConfigDefaults() {
                    "defect mask default color should be red")) return 1;
     if (AssertTrue(cfg.defect_mask_alpha == 0.35f, "defect_mask_alpha default should be 0.35")) return 1;
     if (AssertTrue(cfg.log_enabled, "log_enabled default should be true")) return 1;
+    return 0;
+}
+
+int TestBoardZoneGeometryAndFinalFilter() {
+    InspectionConfig::BoardZoneFilterConfig board;
+    const auto zonep = InspectionDLL::Internal::CalculateRotatedZoneCornersForTest(board, false);
+    const auto mono = InspectionDLL::Internal::CalculateRotatedZoneCornersForTest(board, true);
+    if (AssertTrue(zonep.size() == 4 && mono.size() == 4,
+                   "board zones should produce four rotated corners")) return 1;
+    if (AssertTrue(std::abs(zonep[0].x - 0.71f) < 0.2f &&
+                       std::abs(zonep[0].y - 5.14f) < 0.2f &&
+                       std::abs(mono[2].x - 393.70f) < 0.2f &&
+                       std::abs(mono[2].y - 569.20f) < 0.2f,
+                   "board angle conversion should honor right/down axes and clockwise rotation")) return 1;
+
+    board.enable = true;
+    board.min_registration_confidence = 1.0f;
+    board.fixed_calibration_enable = true;
+    board.fixed_calibration_image_width = 100;
+    board.fixed_calibration_image_height = 80;
+    board.fixed_zonep_corners = {0.0f, 0.0f, 99.0f, 0.0f, 99.0f, 79.0f, 0.0f, 79.0f};
+    cv::Mat gray(80, 100, CV_8U, cv::Scalar(128));
+    InspectionDLL::Internal::BoardZoneRegistration registration;
+    const bool registered = InspectionDLL::Internal::RegisterBoardZones(gray, board, registration);
+    if (AssertTrue(registered,
+                   "fixed board-zone registration should succeed: " + registration.error)) return 1;
+    if (AssertTrue(registration.valid && registration.used_left_half_fallback &&
+                       cv::countNonZero(registration.zonemono_mask) == 50 * 80,
+                   "failed localization should use the full, unshrunk left image half")) return 1;
+    if (AssertTrue(registration.zonemono_polygon[0] == cv::Point2f(0.0f, 0.0f) &&
+                       registration.zonemono_polygon[2] == cv::Point2f(49.0f, 79.0f),
+                   "left-half fallback polygon should cover x=[0,width/2) and the full height")) return 1;
+
+    auto inset_board = board;
+    inset_board.fallback_mono_inset_ratio = 0.10f;
+    InspectionDLL::Internal::BoardZoneRegistration inset_registration;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
+                       gray, inset_board, inset_registration) &&
+                       cv::countNonZero(inset_registration.zonemono_mask) == 40 * 64,
+                   "fallback inset should shrink every edge of the left half by the configured ratio")) return 1;
+
+    InspectionConfig::BoardZoneFilterConfig detected_board;
+    detected_board.enable = true;
+    detected_board.min_registration_confidence = 0.70f;
+    cv::Mat bordered(120, 160, CV_8U, cv::Scalar(0));
+    bordered(cv::Rect(15, 15, 130, 90)).setTo(220);
+    InspectionDLL::Internal::BoardZoneRegistration detected_registration;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
+                       bordered, detected_board, detected_registration) &&
+                       detected_registration.valid &&
+                       !detected_registration.used_left_half_fallback,
+                   "visible zoneP should use image registration instead of the left-half fallback")) return 1;
+    const cv::Rect detected_zonep = cv::boundingRect(detected_registration.zonep_polygon);
+    if (AssertTrue(detected_zonep.width < bordered.cols && detected_zonep.height < bordered.rows,
+                   "image-border contour must not be selected as zoneP")) return 1;
+
+    cv::Mat half_without_prior(120, 160, CV_8U, cv::Scalar(0));
+    half_without_prior(cv::Rect(0, 0, 80, 120)).setTo(220);
+    InspectionDLL::Internal::BoardZoneRegistration no_prior_half_registration;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
+                       half_without_prior, detected_board, no_prior_half_registration) &&
+                       no_prior_half_registration.used_left_half_fallback,
+                   "a half-white image without a fixed prior should use the left-half fallback")) return 1;
+
+    InspectionConfig::BoardZoneFilterConfig prior_board;
+    prior_board.enable = true;
+    prior_board.min_registration_confidence = 0.80f;
+    prior_board.fixed_calibration_enable = true;
+    prior_board.fixed_calibration_image_width = 160;
+    prior_board.fixed_calibration_image_height = 120;
+    prior_board.fixed_zonep_corners = {
+        20.0f, 15.0f, 140.0f, 15.0f, 140.0f, 105.0f, 20.0f, 105.0f};
+
+    cv::Mat half_occluded(120, 160, CV_8U, cv::Scalar(0));
+    half_occluded(cv::Rect(20, 15, 120, 90)).setTo(220);
+    half_occluded(cv::Rect(80, 15, 60, 90)).setTo(0);
+    InspectionDLL::Internal::BoardZoneRegistration half_registration;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
+                       half_occluded, prior_board, half_registration),
+                   "half-occluded zoneP should register from fixed-prior edge evidence")) return 1;
+    const cv::Rect half_zonep = cv::boundingRect(half_registration.zonep_polygon);
+    if (AssertTrue(half_zonep.width > 105 && half_zonep.x < 25,
+                   "half-white contour must not replace the expected full zoneP rectangle")) return 1;
+
+    cv::Mat tilted(120, 160, CV_8U, cv::Scalar(0));
+    cv::RotatedRect tilted_rect(
+        cv::Point2f(80.0f, 60.0f), cv::Size2f(120.0f, 90.0f), 5.0f);
+    cv::Point2f tilted_corners_f[4];
+    tilted_rect.points(tilted_corners_f);
+    std::vector<cv::Point> tilted_corners;
+    for (const auto& point : tilted_corners_f) {
+        tilted_corners.emplace_back(cvRound(point.x), cvRound(point.y));
+    }
+    cv::fillConvexPoly(tilted, tilted_corners, cv::Scalar(220));
+    InspectionDLL::Internal::BoardZoneRegistration tilted_registration;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
+                       tilted, prior_board, tilted_registration) &&
+                       !tilted_registration.used_left_half_fallback &&
+                       tilted_registration.used_fixed_prior,
+                   "slightly tilted zoneP should refine the fixed calibration")) return 1;
+    const cv::Point2f top_edge =
+        tilted_registration.zonep_polygon[1] - tilted_registration.zonep_polygon[0];
+    const float recovered_angle = std::abs(
+        std::atan2(top_edge.y, top_edge.x) * 180.0f / static_cast<float>(CV_PI));
+    if (AssertTrue(recovered_angle > 2.0f,
+                   "zoneP edge angle should update the projected zoneMono orientation")) return 1;
+
+    cv::Mat tilted_half = tilted.clone();
+    tilted_half(cv::Rect(80, 0, 80, tilted_half.rows)).setTo(0);
+    InspectionDLL::Internal::BoardZoneRegistration tilted_half_registration;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
+                       tilted_half, prior_board, tilted_half_registration) &&
+                       !tilted_half_registration.used_left_half_fallback &&
+                       tilted_half_registration.used_fixed_prior,
+                   "partially black tilted zoneP should use visible outer-edge refinement")) return 1;
+    const cv::Point2f partial_top_edge =
+        tilted_half_registration.zonep_polygon[1] -
+        tilted_half_registration.zonep_polygon[0];
+    const float partial_recovered_angle = std::abs(
+        std::atan2(partial_top_edge.y, partial_top_edge.x) *
+        180.0f / static_cast<float>(CV_PI));
+    if (AssertTrue(partial_recovered_angle > 2.0f,
+                   "visible zoneP edges should correct Mono angle even when half the white area is black")) return 1;
+
+    std::vector<cv::Point> mono_points;
+    cv::findNonZero(registration.zonemono_mask, mono_points);
+    const cv::Rect mono_rect = cv::boundingRect(mono_points);
+    const cv::Rect defect_rect(
+        mono_rect.x + 3, mono_rect.y + 3,
+        std::min(8, mono_rect.width - 3), std::min(9, mono_rect.height - 3));
+    cv::Mat defect_mask = cv::Mat::zeros(gray.size(), CV_8U);
+    defect_mask(defect_rect).setTo(255);
+    gray(defect_rect).setTo(80);
+
+    InspectionDLL::DetectionResult detail{};
+    detail.name = "Stain";
+    detail.score = 0.9f;
+    detail.x = 0.0f;
+    detail.y = 0.0f;
+    detail.w = static_cast<float>(gray.cols);
+    detail.h = static_cast<float>(gray.rows);
+    detail.mask = defect_mask;
+    std::vector<InspectionDLL::DetectionResult> yolo_details = {detail};
+    std::vector<InspectionDLL::DetectionResult> patchcore_details;
+    std::vector<InspectionDLL::FilteredDetectionResult> diagnostics;
+    auto filters = InspectionConfig::DefaultCategoryFilters();
+    InspectionConfig::AbnormalFilterConfig abnormal;
+    InspectionDLL::Internal::ApplyBoardZoneFinalFilter(
+        yolo_details, patchcore_details, diagnostics, registration,
+        gray, gray,
+        InspectionDLL::Internal::ContrastCalculationMode::AdaptiveLocalPlane,
+        filters, abnormal);
+    if (AssertTrue(yolo_details.size() == 1 &&
+                       yolo_details[0].name == "Stain" &&
+                       yolo_details[0].score == 0.9f &&
+                       yolo_details[0].area == defect_rect.area() &&
+                       yolo_details[0].w == defect_rect.width &&
+                       yolo_details[0].h == defect_rect.height,
+                   "zoneMono should retain any mask intersection and recalculate geometry")) return 1;
+
+    auto strict_filters = filters;
+    strict_filters["Stain"].min_width = defect_rect.width + 1;
+    yolo_details = {detail};
+    InspectionDLL::Internal::ApplyBoardZoneFinalFilter(
+        yolo_details, patchcore_details, diagnostics, registration,
+        gray, gray,
+        InspectionDLL::Internal::ContrastCalculationMode::AdaptiveLocalPlane,
+        strict_filters, abnormal, true, false);
+    if (AssertTrue(yolo_details.empty() && diagnostics.size() == 1 &&
+                       diagnostics[0].detail.area == defect_rect.area(),
+                   "recalculated zoneMono geometry should be checked against category thresholds and retained for green diagnostics")) return 1;
+
+    cv::Point outside(-1, -1);
+    for (int y = 0; y < registration.zonemono_mask.rows && outside.x < 0; ++y) {
+        for (int x = 0; x < registration.zonemono_mask.cols; ++x) {
+            if (registration.zonemono_mask.at<uchar>(y, x) == 0) {
+                outside = cv::Point(x, y);
+                break;
+            }
+        }
+    }
+    if (AssertTrue(outside.x >= 0, "fixed registration should leave pixels outside zoneMono")) return 1;
+    cv::Mat shared_patchcore_mask = defect_mask.clone();
+    shared_patchcore_mask.at<uchar>(outside) = 255;
+    InspectionDLL::DetectionResult outside_patchcore{};
+    outside_patchcore.name = "Abnormal";
+    outside_patchcore.score = 2.0f;
+    outside_patchcore.area = 1;
+    outside_patchcore.x = static_cast<float>(outside.x);
+    outside_patchcore.y = static_cast<float>(outside.y);
+    outside_patchcore.w = 1.0f;
+    outside_patchcore.h = 1.0f;
+    outside_patchcore.mask = shared_patchcore_mask;
+    patchcore_details = {outside_patchcore};
+    yolo_details.clear();
+    InspectionDLL::Internal::ApplyBoardZoneFinalFilter(
+        yolo_details, patchcore_details, diagnostics, registration,
+        gray, gray,
+        InspectionDLL::Internal::ContrastCalculationMode::AdaptiveLocalPlane,
+        filters, abnormal);
+    if (AssertTrue(patchcore_details.empty(),
+                   "each PatchCore detail must restrict the shared full-image mask to its own box")) return 1;
     return 0;
 }
 
@@ -805,6 +1023,20 @@ int TestAaConfigParsing() {
                << "contrast_mode=2\n"
                << "draw_filtered_defects=1\n"
                << "draw_filtered_defect_source=yolo\n"
+               << "[board_zone_filter]\n"
+               << "enabled=1\n"
+               << "fixed_calibration_enabled=1\n"
+               << "fixed_calibration_image_width=100\n"
+               << "fixed_calibration_image_height=80\n"
+               << "fixed_zonep_corner_0_x=1\n"
+               << "fixed_zonep_corner_0_y=2\n"
+               << "fixed_zonep_corner_1_x=98\n"
+               << "fixed_zonep_corner_1_y=2\n"
+               << "fixed_zonep_corner_2_x=98\n"
+               << "fixed_zonep_corner_2_y=77\n"
+               << "fixed_zonep_corner_3_x=1\n"
+               << "fixed_zonep_corner_3_y=77\n"
+               << "fallback_mono_inset_ratio=0.05\n"
                << "[AA]\n"
                << "enabled=1\n"
                << "center_y_min=100.5\n"
@@ -932,6 +1164,14 @@ int TestAaConfigParsing() {
     if (AssertTrue(config.draw_filtered_defect_source ==
                        InspectionConfig::FilteredDefectSource::Yolo,
                    "filtered-defect source should be parsed")) return 1;
+    if (AssertTrue(config.board_zone_filter.enable &&
+                       config.board_zone_filter.fixed_calibration_enable &&
+                       config.board_zone_filter.fixed_calibration_image_width == 100 &&
+                       config.board_zone_filter.fixed_calibration_image_height == 80 &&
+                       config.board_zone_filter.fixed_zonep_corners[0] == 1.0f &&
+                       config.board_zone_filter.fixed_zonep_corners[7] == 77.0f &&
+                       config.board_zone_filter.fallback_mono_inset_ratio == 0.05f,
+                   "board-zone configuration and fixed calibration should be parsed")) return 1;
     if (AssertTrue(config.aa_filter.enable, "AA config enabled flag should be parsed")) return 1;
     if (AssertTrue(config.aa_filter.center_y_min == 100.5f &&
                    config.aa_filter.center_y_max == 200.5f,
@@ -1507,6 +1747,7 @@ int main() {
     if (TestFloatOverlayFileIs8Bit()) return 1;
     if (TestFilteredOverlayUsesGreenAndDetectionLabels()) return 1;
     if (TestConfigDefaults()) return 1;
+    if (TestBoardZoneGeometryAndFinalFilter()) return 1;
     if (TestBrightDefectRefinement()) return 1;
     if (TestMaskGuidedDefectRefinement()) return 1;
     if (TestGrayAdaptiveV2UsesMaskAsSoftPrior()) return 1;

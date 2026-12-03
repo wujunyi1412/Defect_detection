@@ -60,6 +60,7 @@ public:
     InspectionConfig::AaFilterConfig aa_filter_;
     InspectionConfig::IqtFilterConfig iqt_filter_;
     InspectionConfig::YoloLargeBoxShrinkConfig yolo_large_box_shrink_;
+    InspectionConfig::BoardZoneFilterConfig board_zone_filter_;
 
     bool initialized_ = false;
 
@@ -72,7 +73,8 @@ public:
         last_error_.clear();
     }
 
-    Internal::ResultComposeContext BuildComposeContext() const {
+    Internal::ResultComposeContext BuildComposeContext(
+        const Internal::BoardZoneRegistration& board_registration = {}) const {
         Internal::ResultComposeContext context;
         context.score_threshold = score_threshold_;
         context.patchcore_yolo_iou_threshold = patchcore_yolo_iou_threshold_;
@@ -84,6 +86,7 @@ public:
         context.category_name_mapping = category_name_mapping_;
         context.aa_filter = aa_filter_;
         context.iqt_filter = iqt_filter_;
+        context.board_zone_registration = board_registration;
         return context;
     }
 };
@@ -145,6 +148,7 @@ bool InspectionEngine::Initialize(const std::string& config_path) {
     pImpl->aa_filter_ = config.aa_filter;
     pImpl->iqt_filter_ = config.iqt_filter;
     pImpl->yolo_large_box_shrink_ = config.yolo_large_box_shrink;
+    pImpl->board_zone_filter_ = config.board_zone_filter;
 
     if (pImpl->yolo_enabled_) {
         pImpl->yolo_detector.SetNmsMode(
@@ -205,6 +209,9 @@ bool InspectionEngine::ProcessImage(const cv::Mat& input_image, InferenceResult&
         output.yolo_score = 0.0f;
         output.patchcore_score = 0.0f;
         output.patchcore_area_ratio = 0.0f;
+        output.zone_mono_valid = false;
+        output.draw_zone_mono = false;
+        output.zone_mono_polygon.clear();
         InspectionLogging::LogMessage(InspectionLogging::LogLevel::Debug, "image processing skipped because all models are disabled");
         return true;
     }
@@ -225,6 +232,28 @@ bool InspectionEngine::ProcessImage(const cv::Mat& input_image, InferenceResult&
         if (pImpl->yolo_enabled_ && (images.yolo_bgr.empty() || images.yolo_gray.empty())) {
             pImpl->SetLastError("image preprocessing failed for yolo");
             return false;
+        }
+
+        Internal::BoardZoneRegistration board_registration;
+        const cv::Mat& registration_gray = !images.yolo_gray.empty()
+            ? images.yolo_gray
+            : images.patchcore_gray;
+        if (!Internal::RegisterBoardZones(
+                registration_gray, pImpl->board_zone_filter_, board_registration)) {
+            pImpl->SetLastError("board zone registration failed: " + board_registration.error);
+            return false;
+        }
+        if (board_registration.enabled) {
+            std::ostringstream registration_log;
+            registration_log << "board zone registration: source="
+                             << (board_registration.used_left_half_fallback
+                                     ? "left_half_fallback"
+                                     : (board_registration.used_fixed_prior
+                                            ? "detected_with_fixed_prior"
+                                            : "detected"))
+                             << ", confidence=" << board_registration.confidence;
+            InspectionLogging::LogMessage(
+                InspectionLogging::LogLevel::Debug, registration_log.str());
         }
 
         const cv::Size img_shape = pImpl->patchcore_enabled_
@@ -291,7 +320,7 @@ bool InspectionEngine::ProcessImage(const cv::Mat& input_image, InferenceResult&
             images.patchcore_gray,
             images.yolo_gray,
             output,
-            pImpl->BuildComposeContext());
+            pImpl->BuildComposeContext(board_registration));
         timing.compose_ms = postprocess_timer.ElapsedMilliseconds();
         timing.total_ms = total_timer.ElapsedMilliseconds();
         if (timing_enabled) {

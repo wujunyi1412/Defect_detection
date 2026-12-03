@@ -13,6 +13,8 @@ inference_dll.cpp (主控)
     ├── yolo_postprocess   ← YOLO 检测结果 → YoloDerived
     ├── aa_yolo_filter    ← YOLO 最终结果的 AA 区域/形状过滤
     ├── iqt_yolo_filter   ← YOLO 最终结果的 IQT 独立区域/形状过滤
+    ├── board_zone_locator ← 固定标定先验、残缺 zoneP 微调、zoneMono 投影与左半幅回退
+    ├── board_zone_filter  ← zoneMono mask 裁剪、属性重算与阈值复检
     ├── patchcore_postprocess ← PatchCore 异常图 → PatchCoreDerived
     │
     ├── dark_defect_refiner ← 暗缺陷几何精修 (传统CV)
@@ -95,8 +97,9 @@ inference_dll.cpp (主控)
 3. **PatchCore/YOLO IoU 过滤**：对每条已通过基础过滤的 PatchCore `Abnormal`，计算它与已通过类别过滤、但尚未执行 AA/IQT 的 YOLO 框的 IoU；任一 IoU 严格大于 `post.patchcore_yolo_iou_threshold` 时移除该 PatchCore 明细。没有 YOLO 时始终保留，阈值设为 `1` 可关闭此过滤
 4. **AA 后过滤**：模型间 IoU 过滤后，`aa_yolo_filter` 支持原中心带规则、原左上角位置规则、两条新增中心点位置范围规则以及黑斑外观规则。新增的 `location_filter_1/2` 分别独立启停，并要求中心 X/Y、框宽高、对比度和面积的包含范围全部命中；任一已启用规则命中就移除该 YOLO 结果
 5. **IQT 后过滤**：在 PatchCore/YOLO IoU 过滤之后，按独立的 `[IQT]` 配置执行“中心 Y +（最小宽高比或最大宽度）”规则；`max_width=0` 时关闭宽度条件，参数不与 `[AA]` 共用
-6. **OK/NG 判定**：任一有效检测 → `"NG"`，否则 `"OK"`
-7. **过滤结果诊断绘图**：`post.draw_filtered_defects=1` 时记录各阶段移除的候选并画到最终图上，`draw_filtered_defect_source=all|yolo|patchcore` 控制显示来源；这些候选不进入正式输出明细，也不参与 OK/NG 判定
+6. **zoneMono 最终过滤**：启用 `[board_zone_filter]` 时，在 AA/IQT 之后按缺陷 mask 与 zoneMono 的交集重算宽高、面积和对比度，再执行对应类别阈值；PatchCore/YOLO IoU 顺序和逻辑不变
+7. **OK/NG 判定**：任一 zoneMono 内有效检测 → `"NG"`，否则 `"OK"`
+8. **过滤结果诊断绘图**：`post.draw_filtered_defects=1` 时记录各阶段移除的候选并画到最终图上，`draw_filtered_defect_source=all|yolo|patchcore` 控制显示来源；zoneMono 外候选不绘制，区内被复检过滤的候选仍以绿色显示
 
 ---
 

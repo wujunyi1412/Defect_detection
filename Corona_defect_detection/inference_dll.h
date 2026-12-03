@@ -44,6 +44,9 @@ struct InferenceResult {
     float yolo_score;
     float patchcore_score;
     float patchcore_area_ratio;
+    bool zone_mono_valid = false;
+    bool draw_zone_mono = false;
+    std::vector<cv::Point2f> zone_mono_polygon;
 };
 
 class InspectionEngine {
