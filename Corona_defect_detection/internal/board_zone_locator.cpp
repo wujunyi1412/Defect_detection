@@ -12,26 +12,46 @@ namespace {
 
 constexpr double kDegreesToRadians = CV_PI / 180.0;
 
-std::vector<cv::Point2f> OrderQuad(const std::vector<cv::Point2f>& points) {
-    if (points.size() != 4) return {};
-    std::vector<cv::Point2f> ordered(4);
-    auto min_sum = std::min_element(points.begin(), points.end(), [](const auto& a, const auto& b) {
-        return a.x + a.y < b.x + b.y;
+cv::Point2f QuadCenter(const std::vector<cv::Point2f>& quad) {
+    return (quad[0] + quad[1] + quad[2] + quad[3]) * 0.25f;
+}
+
+void OrderQuadClockwise(std::vector<cv::Point2f>& quad) {
+    const cv::Point2f center = QuadCenter(quad);
+    std::sort(quad.begin(), quad.end(), [&](const auto& a, const auto& b) {
+        return std::atan2(a.y - center.y, a.x - center.x) <
+            std::atan2(b.y - center.y, b.x - center.x);
     });
-    auto max_sum = std::max_element(points.begin(), points.end(), [](const auto& a, const auto& b) {
-        return a.x + a.y < b.x + b.y;
-    });
-    auto min_diff = std::min_element(points.begin(), points.end(), [](const auto& a, const auto& b) {
-        return a.y - a.x < b.y - b.x;
-    });
-    auto max_diff = std::max_element(points.begin(), points.end(), [](const auto& a, const auto& b) {
-        return a.y - a.x < b.y - b.x;
-    });
-    ordered[0] = *min_sum;   // TL
-    ordered[1] = *min_diff;  // TR
-    ordered[2] = *max_sum;   // BR
-    ordered[3] = *max_diff;  // BL
-    return ordered;
+}
+
+void MatchQuadCorners(
+    std::vector<cv::Point2f>& quad,
+    const std::vector<cv::Point2f>& reference) {
+    std::array<cv::Point2f, 4> edges;
+    std::array<cv::Point2f, 4> reference_edges;
+    for (size_t i = 0; i < edges.size(); ++i) {
+        const size_t next = (i + 1) % edges.size();
+        const cv::Point2f edge = quad[next] - quad[i];
+        const cv::Point2f reference_edge = reference[next] - reference[i];
+        edges[i] = edge * (1.0 / cv::norm(edge));
+        reference_edges[i] = reference_edge * (1.0 / cv::norm(reference_edge));
+    }
+
+    // The angle sort can start on a different corner near a diagonal.
+    // Match directed edges before passing the four pairs to the homography.
+    size_t best_shift = 0;
+    float best_score = -std::numeric_limits<float>::infinity();
+    for (size_t shift = 0; shift < edges.size(); ++shift) {
+        float score = 0.0f;
+        for (size_t i = 0; i < edges.size(); ++i) {
+            score += edges[(i + shift) % edges.size()].dot(reference_edges[i]);
+        }
+        if (score > best_score) {
+            best_score = score;
+            best_shift = shift;
+        }
+    }
+    std::rotate(quad.begin(), quad.begin() + best_shift, quad.end());
 }
 
 cv::Point2f AngleToBoardPixel(
@@ -68,23 +88,39 @@ std::vector<cv::Point2f> CalculateRotatedZoneCorners(
     };
     std::vector<cv::Point2f> rotated;
     rotated.reserve(4);
+    const double angle = std::remainder(config.board_rotation_to_image, 360.0) * kDegreesToRadians;
+    const double cosine = std::cos(angle);
+    const double sine = std::sin(angle);
+    const double center_u = (config.board_width_px - 1) * 0.5;
+    const double center_v = (config.board_height_px - 1) * 0.5;
+    const double rotated_center_x = std::abs(cosine) * center_u + std::abs(sine) * center_v;
+    const double rotated_center_y = std::abs(sine) * center_u + std::abs(cosine) * center_v;
     for (const auto& point : board_points) {
+        const double u = point.x - center_u;
+        const double v = point.y - center_v;
         rotated.emplace_back(
-            static_cast<float>(config.board_height_px - 1) - point.y,
-            point.x);
+            static_cast<float>(rotated_center_x + cosine * u - sine * v),
+            static_cast<float>(rotated_center_y + sine * u + cosine * v));
     }
-    return OrderQuad(rotated);
+    OrderQuadClockwise(rotated);
+    return rotated;
 }
 
-float QuadAspectRatio(const std::vector<cv::Point2f>& quad) {
-    if (quad.size() != 4) return 0.0f;
-    const float width = 0.5f * (
-        static_cast<float>(cv::norm(quad[1] - quad[0])) +
-        static_cast<float>(cv::norm(quad[2] - quad[3])));
-    const float height = 0.5f * (
-        static_cast<float>(cv::norm(quad[3] - quad[0])) +
-        static_cast<float>(cv::norm(quad[2] - quad[1])));
-    return height > 0.0f ? width / height : 0.0f;
+cv::Size2f QuadSize(const std::vector<cv::Point2f>& quad) {
+    return {
+        static_cast<float>((cv::norm(quad[1] - quad[0]) + cv::norm(quad[2] - quad[3])) * 0.5),
+        static_cast<float>((cv::norm(quad[3] - quad[0]) + cv::norm(quad[2] - quad[1])) * 0.5)
+    };
+}
+
+cv::Size2f QuadImageSpan(const std::vector<cv::Point2f>& quad) {
+    const auto x = std::minmax_element(quad.begin(), quad.end(), [](const auto& a, const auto& b) {
+        return a.x < b.x;
+    });
+    const auto y = std::minmax_element(quad.begin(), quad.end(), [](const auto& a, const auto& b) {
+        return a.y < b.y;
+    });
+    return {x.second->x - x.first->x, y.second->y - y.first->y};
 }
 
 std::vector<cv::Point2f> ContourToQuad(const std::vector<cv::Point>& contour) {
@@ -101,282 +137,106 @@ std::vector<cv::Point2f> ContourToQuad(const std::vector<cv::Point>& contour) {
         cv::minAreaRect(contour).points(corners);
         points.assign(corners, corners + 4);
     }
-    return OrderQuad(points);
+    return points;
 }
 
-bool ConvertToGrayU8(const cv::Mat& gray, cv::Mat& gray_u8) {
-    double source_min = 0.0;
-    double source_max = 0.0;
-    cv::minMaxLoc(gray, &source_min, &source_max);
-    if (!std::isfinite(source_min) || !std::isfinite(source_max) ||
-        source_max - source_min <= 2.0) {
-        return false;
-    }
-    if (gray.type() == CV_8U) {
-        gray_u8 = gray;
-    } else {
-        gray.convertTo(gray_u8, CV_8U, 255.0 / (source_max - source_min),
-                       -source_min * 255.0 / (source_max - source_min));
-    }
-    return true;
-}
-
-float QuadAgreementScore(
+bool HasEdgeSupport(
+    const cv::Mat& bright,
     const std::vector<cv::Point2f>& quad,
-    const std::vector<cv::Point2f>& prior) {
-    if (quad.size() != 4 || prior.size() != 4) return 0.0f;
-    const double quad_area = std::abs(cv::contourArea(quad));
-    const double prior_area = std::abs(cv::contourArea(prior));
-    if (quad_area <= 1.0 || prior_area <= 1.0) return 0.0f;
-    const float quad_aspect = QuadAspectRatio(quad);
-    const float prior_aspect = QuadAspectRatio(prior);
-    if (quad_aspect <= 0.0f || prior_aspect <= 0.0f) return 0.0f;
+    const cv::Size2f& size) {
+    constexpr int sample_count = 24;
+    const float probe_distance = std::clamp(std::min(size.width, size.height) * 0.025f, 2.0f, 12.0f);
+    const cv::Point2f center = QuadCenter(quad);
+    const cv::Rect bounds(0, 0, bright.cols, bright.rows);
+    for (size_t i = 0; i < quad.size(); ++i) {
+        const cv::Point2f start = quad[i];
+        const cv::Point2f side = quad[(i + 1) % quad.size()] - start;
+        const float length = static_cast<float>(cv::norm(side));
+        if (length <= 0.0f) return false;
+        cv::Point2f normal(-side.y / length, side.x / length);
+        if ((center - start).dot(normal) < 0.0f) normal *= -1.0f;
 
-    const float diagonal = std::max(1.0f, static_cast<float>(
-        cv::norm(prior[2] - prior[0])));
-    float mean_corner_distance = 0.0f;
-    for (size_t i = 0; i < 4; ++i) {
-        mean_corner_distance += static_cast<float>(cv::norm(quad[i] - prior[i]));
-    }
-    mean_corner_distance *= 0.25f;
-    const float corner_score = std::exp(-mean_corner_distance / (diagonal * 0.15f));
-    const float area_score = static_cast<float>(std::exp(
-        -std::abs(std::log(quad_area / prior_area))));
-    const float aspect_score = std::exp(
-        -std::abs(std::log(quad_aspect / prior_aspect)));
-    return 0.50f * corner_score + 0.25f * area_score + 0.25f * aspect_score;
-}
-
-struct FittedSide {
-    bool valid = false;
-    cv::Point2f point;
-    cv::Point2f direction;
-    float coverage = 0.0f;
-};
-
-float SignedSideDistance(
-    const cv::Point2f& point,
-    const cv::Point2f& start,
-    const cv::Point2f& direction,
-    float length) {
-    return (direction.x * (point.y - start.y) -
-            direction.y * (point.x - start.x)) / length;
-}
-
-float UndirectedAngleDifference(const cv::Point2f& lhs, const cv::Point2f& rhs) {
-    const float dot = std::abs(lhs.dot(rhs));
-    const float lhs_length = std::max(1e-6f, std::sqrt(lhs.dot(lhs)));
-    const float rhs_length = std::max(1e-6f, std::sqrt(rhs.dot(rhs)));
-    return std::acos(std::clamp(dot / (lhs_length * rhs_length), 0.0f, 1.0f));
-}
-
-bool FitSideNearPrior(
-    const std::vector<cv::Point>& edge_points,
-    const cv::Point2f& start,
-    const cv::Point2f& end,
-    float search_band,
-    FittedSide& fitted) {
-    const cv::Point2f side = end - start;
-    const float length = static_cast<float>(cv::norm(side));
-    if (length < 8.0f) return false;
-    const float length_squared = length * length;
-    std::vector<cv::Point2f> nearby;
-    nearby.reserve(edge_points.size() / 8 + 1);
-    for (const auto& edge_point : edge_points) {
-        const cv::Point2f point(static_cast<float>(edge_point.x), static_cast<float>(edge_point.y));
-        const float projection = (point - start).dot(side) / length_squared;
-        if (projection < -0.05f || projection > 1.05f) continue;
-        const float offset = SignedSideDistance(point, start, side, length);
-        if (std::abs(offset) > search_band) continue;
-        nearby.push_back(point);
-    }
-    const size_t minimum_support = static_cast<size_t>(std::max(10.0f, length * 0.12f));
-    if (nearby.size() < minimum_support) return false;
-
-    cv::Vec4f robust_line;
-    cv::fitLine(nearby, robust_line, cv::DIST_WELSCH, 0.0, 0.01, 0.01);
-    const cv::Point2f robust_point(robust_line[2], robust_line[3]);
-    const cv::Point2f robust_direction(robust_line[0], robust_line[1]);
-    std::vector<cv::Point2f> support;
-    support.reserve(nearby.size());
-    float min_projection = 1.0f;
-    float max_projection = 0.0f;
-    for (const auto& point : nearby) {
-        const cv::Point2f delta = point - robust_point;
-        const float line_distance = std::abs(
-            robust_direction.x * delta.y - robust_direction.y * delta.x);
-        if (line_distance > 2.5f) continue;
-        support.push_back(point);
-        const float projection = std::clamp((point - start).dot(side) / length_squared, 0.0f, 1.0f);
-        min_projection = std::min(min_projection, projection);
-        max_projection = std::max(max_projection, projection);
-    }
-    if (support.size() < minimum_support) return false;
-
-    cv::Vec4f line;
-    cv::fitLine(support, line, cv::DIST_L2, 0.0, 0.01, 0.01);
-    cv::Point2f direction(line[0], line[1]);
-    const cv::Point2f prior_direction = side * (1.0f / length);
-    if (UndirectedAngleDifference(direction, prior_direction) > 15.0f * CV_PI / 180.0f) {
-        return false;
-    }
-    const float coverage = max_projection - min_projection;
-    if (coverage < 0.20f) return false;
-    fitted.valid = true;
-    fitted.point = cv::Point2f(line[2], line[3]);
-    fitted.direction = direction;
-    fitted.coverage = coverage;
-    return true;
-}
-
-cv::Point2f ProjectOntoLine(const cv::Point2f& point, const FittedSide& line) {
-    const cv::Point2f delta = point - line.point;
-    return line.point + line.direction * delta.dot(line.direction);
-}
-
-bool IntersectLines(const FittedSide& lhs, const FittedSide& rhs, cv::Point2f& intersection) {
-    const float denominator = lhs.direction.x * rhs.direction.y -
-        lhs.direction.y * rhs.direction.x;
-    if (std::abs(denominator) < 1e-4f) return false;
-    const cv::Point2f delta = rhs.point - lhs.point;
-    const float t = (delta.x * rhs.direction.y - delta.y * rhs.direction.x) / denominator;
-    intersection = lhs.point + lhs.direction * t;
-    return std::isfinite(intersection.x) && std::isfinite(intersection.y);
-}
-
-bool RefineFixedQuadFromEdges(
-    const cv::Mat& gray_u8,
-    const std::vector<cv::Point2f>& fixed_quad,
-    std::vector<cv::Point2f>& refined_quad,
-    float& confidence) {
-    if (fixed_quad.size() != 4) return false;
-    cv::Mat edges;
-    cv::Canny(gray_u8, edges, 30, 90);
-    std::vector<cv::Point> edge_points;
-    cv::findNonZero(edges, edge_points);
-    if (edge_points.empty()) return false;
-
-    const float prior_diagonal = std::max(
-        1.0f, static_cast<float>(cv::norm(fixed_quad[2] - fixed_quad[0])));
-    const float search_band = std::clamp(prior_diagonal * 0.045f, 6.0f, 40.0f);
-    std::array<FittedSide, 4> sides;
-    int matched_sides = 0;
-    float coverage_sum = 0.0f;
-    for (size_t i = 0; i < 4; ++i) {
-        if (FitSideNearPrior(
-                edge_points, fixed_quad[i], fixed_quad[(i + 1) % 4],
-                search_band, sides[i])) {
-            ++matched_sides;
-            coverage_sum += sides[i].coverage;
-        }
-    }
-    if (matched_sides < 2) return false;
-
-    refined_quad = fixed_quad;
-    for (size_t corner = 0; corner < 4; ++corner) {
-        const size_t previous_side = (corner + 3) % 4;
-        const size_t next_side = corner;
-        if (sides[previous_side].valid && sides[next_side].valid) {
-            cv::Point2f intersection;
-            if (IntersectLines(sides[previous_side], sides[next_side], intersection)) {
-                refined_quad[corner] = intersection;
+        int supported = 0;
+        int run = 0;
+        int longest_run = 0;
+        for (int sample = 0; sample < sample_count; ++sample) {
+            const float fraction = (sample + 0.5f) / sample_count;
+            const cv::Point2f point = start + side * fraction;
+            const cv::Point2f inside = point + normal * probe_distance;
+            const cv::Point2f outside = point - normal * probe_distance;
+            const cv::Point inner(cvRound(inside.x), cvRound(inside.y));
+            const cv::Point outer(cvRound(outside.x), cvRound(outside.y));
+            if (bounds.contains(inner) && bounds.contains(outer) &&
+                bright.at<uchar>(inner) != 0 && bright.at<uchar>(outer) == 0) {
+                ++supported;
+                longest_run = std::max(longest_run, ++run);
+            } else {
+                run = 0;
             }
-        } else if (sides[previous_side].valid) {
-            refined_quad[corner] = ProjectOntoLine(fixed_quad[corner], sides[previous_side]);
-        } else if (sides[next_side].valid) {
-            refined_quad[corner] = ProjectOntoLine(fixed_quad[corner], sides[next_side]);
         }
+        if (supported < 10 || longest_run < 5) return false;
     }
-
-    if (!cv::isContourConvex(refined_quad)) return false;
-    const double fixed_area = std::abs(cv::contourArea(fixed_quad));
-    const double refined_area = std::abs(cv::contourArea(refined_quad));
-    if (fixed_area <= 1.0 || refined_area / fixed_area < 0.70 ||
-        refined_area / fixed_area > 1.30) return false;
-    for (size_t i = 0; i < 4; ++i) {
-        if (cv::norm(refined_quad[i] - fixed_quad[i]) > search_band * 2.5f) return false;
-    }
-    const float agreement = QuadAgreementScore(refined_quad, fixed_quad);
-    const float mean_coverage = coverage_sum / static_cast<float>(matched_sides);
-    confidence = std::min(
-        1.0f, 0.56f + 0.08f * static_cast<float>(matched_sides) +
-                  0.12f * mean_coverage + 0.12f * agreement);
     return true;
 }
 
-bool FindZonePQuad(
+const char* FindZonePQuad(
     const cv::Mat& gray,
+    const InspectionConfig::BoardZoneFilterConfig& config,
     const std::vector<cv::Point2f>& theoretical_zonep,
-    const std::vector<cv::Point2f>* fixed_prior,
-    std::vector<cv::Point2f>& best_quad,
-    float& best_score) {
-    cv::Mat gray_u8;
-    if (!ConvertToGrayU8(gray, gray_u8)) return false;
-
-    std::vector<cv::Mat> candidates;
-    cv::Mat binary;
-    cv::threshold(gray_u8, binary, 0, 255, cv::THRESH_BINARY | cv::THRESH_OTSU);
-    candidates.push_back(binary);
-    candidates.push_back(255 - binary);
-    cv::Mat edges;
-    cv::Canny(gray_u8, edges, 30, 90);
-    cv::morphologyEx(edges, edges, cv::MORPH_CLOSE,
-                     cv::getStructuringElement(cv::MORPH_RECT, cv::Size(5, 5)));
-    candidates.push_back(edges);
-
-    const float expected_aspect = QuadAspectRatio(theoretical_zonep);
-    const double image_area = static_cast<double>(gray.rows) * gray.cols;
-    best_score = 0.0f;
-    for (const auto& candidate : candidates) {
-        std::vector<std::vector<cv::Point>> contours;
-        cv::findContours(candidate.clone(), contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
-        for (const auto& contour : contours) {
-            const double contour_area = std::abs(cv::contourArea(contour));
-            if (contour_area < image_area * 0.05) continue;
-            auto quad = ContourToQuad(contour);
-            if (quad.size() != 4) continue;
-            const double quad_area = std::abs(cv::contourArea(quad));
-            // Without a fixed prior, zoneP is expected to be the large
-            // non-black projection area. Reject a remaining half-white block
-            // as an incomplete zoneP instead of mapping it as the full board.
-            const double minimum_area_ratio = fixed_prior ? 0.05 : 0.55;
-            if (quad_area < image_area * minimum_area_ratio) continue;
-            // Threshold inversion commonly turns the entire image background
-            // into one external contour. It carries no zoneP boundary data.
-            if (quad_area > image_area * 0.95) continue;
-            const float aspect = QuadAspectRatio(quad);
-            if (aspect <= 0.0f || expected_aspect <= 0.0f) continue;
-            const float aspect_score = std::exp(-std::abs(std::log(aspect / expected_aspect)));
-            const float area_score = std::min(1.0f, static_cast<float>(quad_area / (image_area * 0.5)));
-            const float score = fixed_prior && fixed_prior->size() == 4
-                ? QuadAgreementScore(quad, *fixed_prior)
-                : 0.65f * aspect_score + 0.35f * area_score;
-            if (score > best_score) {
-                best_score = score;
-                best_quad = std::move(quad);
-            }
-        }
+    const std::vector<cv::Point2f>& fixed_zonep,
+    std::vector<cv::Point2f>& image_zonep) {
+    cv::Mat gray_u8 = gray;
+    if (gray.depth() != CV_8U) {
+        cv::normalize(gray, gray_u8, 0, 255, cv::NORM_MINMAX, CV_8U);
+    }
+    cv::Mat bright;
+    cv::compare(gray_u8, cv::Scalar(config.white_gray_threshold), bright, cv::CMP_GT);
+    std::vector<std::vector<cv::Point>> contours;
+    cv::findContours(bright, contours, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+    const auto largest = std::max_element(
+        contours.begin(), contours.end(), [](const auto& lhs, const auto& rhs) {
+            return std::abs(cv::contourArea(lhs)) < std::abs(cv::contourArea(rhs));
+        });
+    if (largest == contours.end() || std::abs(cv::contourArea(*largest)) <= 1.0) {
+        return "no_white_contour";
     }
 
-    if (fixed_prior && fixed_prior->size() == 4) {
-        std::vector<cv::Point2f> edge_refined;
-        float edge_score = 0.0f;
-        // A complete contour contains stronger perspective information than
-        // independently fitted partial sides. Use side refinement only when
-        // no sufficiently complete prior-consistent contour was found.
-        if (best_score < 0.75f &&
-            RefineFixedQuadFromEdges(gray_u8, *fixed_prior, edge_refined, edge_score) &&
-            edge_score > best_score) {
-            best_score = edge_score;
-            best_quad = std::move(edge_refined);
-        }
+    auto quad = ContourToQuad(*largest);
+    OrderQuadClockwise(quad);
+    if (!cv::isContourConvex(quad)) return "invalid_white_quad";
+    MatchQuadCorners(quad, theoretical_zonep);
+    const cv::Size2f size = QuadSize(quad);
+    const cv::Size2f span = QuadImageSpan(quad);
+    if (span.width + 1.0f < gray.cols * config.min_zonep_width_ratio ||
+        span.height + 1.0f < gray.rows * config.min_zonep_height_ratio ||
+        size.width <= 0.0f || size.height <= 0.0f) {
+        return "zonep_too_small";
     }
-    return best_quad.size() == 4;
+
+    const cv::Size2f reference_size = QuadSize(fixed_zonep.empty() ? theoretical_zonep : fixed_zonep);
+    const float relative_aspect = (size.width / size.height) /
+        (reference_size.width / reference_size.height);
+    if (!std::isfinite(relative_aspect) || relative_aspect < 0.80f || relative_aspect > 1.25f) {
+        return "unexpected_zonep_aspect";
+    }
+    const cv::Point2f reference_center = fixed_zonep.empty()
+        ? cv::Point2f((gray.cols - 1) * 0.5f, (gray.rows - 1) * 0.5f)
+        : QuadCenter(fixed_zonep);
+    const cv::Point2f center_offset = QuadCenter(quad) - reference_center;
+    if (std::abs(center_offset.x) > gray.cols * 0.15f ||
+        std::abs(center_offset.y) > gray.rows * 0.15f) {
+        return "unexpected_zonep_center";
+    }
+    if (!HasEdgeSupport(bright, quad, size)) return "weak_zonep_edge_support";
+
+    image_zonep = quad;
+    return nullptr;
 }
 
 bool LoadFixedQuad(
     const cv::Size& image_size,
     const InspectionConfig::BoardZoneFilterConfig& config,
+    const std::vector<cv::Point2f>& theoretical_zonep,
     std::vector<cv::Point2f>& quad) {
     if (!config.fixed_calibration_enable ||
         config.fixed_calibration_image_width <= 0 ||
@@ -392,44 +252,48 @@ bool LoadFixedQuad(
             config.fixed_zonep_corners[static_cast<size_t>(i * 2)] * scale_x,
             config.fixed_zonep_corners[static_cast<size_t>(i * 2 + 1)] * scale_y);
     }
-    quad = OrderQuad(quad);
-    return quad.size() == 4 && std::abs(cv::contourArea(quad)) > 1.0;
+    OrderQuadClockwise(quad);
+    if (!cv::isContourConvex(quad) || std::abs(cv::contourArea(quad)) <= 1.0) return false;
+    MatchQuadCorners(quad, theoretical_zonep);
+    return true;
 }
 
-bool BuildLeftHalfFallback(
+bool BuildFallback(
     const cv::Size& image_size,
     const InspectionConfig::BoardZoneFilterConfig& config,
+    const std::vector<cv::Point2f>& theoretical_zonep,
+    const std::vector<cv::Point2f>& theoretical_mono,
+    const char* reason,
     BoardZoneRegistration& result) {
-    const int half_width = image_size.width / 2;
-    if (half_width <= 0 || image_size.height <= 0) {
-        result.error = "input image is too small for the left-half zoneMono fallback";
-        return false;
+    cv::Rect region(0, 0, image_size.width, image_size.height);
+    result.fallback_region = "full_image";
+    if (config.fallback_mono_mode == InspectionConfig::BoardZoneFallbackMode::HalfImage) {
+        const cv::Point2f offset = QuadCenter(theoretical_mono) - QuadCenter(theoretical_zonep);
+        const cv::Size2f size = QuadImageSpan(theoretical_zonep);
+        if (std::abs(offset.x / size.width) >= std::abs(offset.y / size.height)) {
+            region.width /= 2;
+            if (offset.x > 0.0f) region.x = image_size.width - region.width;
+            result.fallback_region = offset.x > 0.0f ? "right_half" : "left_half";
+        } else {
+            region.height /= 2;
+            if (offset.y > 0.0f) region.y = image_size.height - region.height;
+            result.fallback_region = offset.y > 0.0f ? "bottom_half" : "top_half";
+        }
     }
-    const int inset_x = cvRound(
-        static_cast<float>(half_width) * config.fallback_mono_inset_ratio);
-    const int inset_y = cvRound(
-        static_cast<float>(image_size.height) * config.fallback_mono_inset_ratio);
-    const cv::Rect fallback_rect(
-        inset_x,
-        inset_y,
-        half_width - inset_x * 2,
-        image_size.height - inset_y * 2);
-    if (fallback_rect.width <= 0 || fallback_rect.height <= 0) {
-        result.error = "left-half zoneMono fallback is empty after applying inset";
+    result.fallback_reason = reason;
+    if (region.empty()) {
+        result.error = "input image is too small for the configured zoneMono fallback";
         return false;
     }
 
     result.zonemono_mask = cv::Mat::zeros(image_size, CV_8U);
-    result.zonemono_mask(fallback_rect).setTo(255);
-    const float left = static_cast<float>(fallback_rect.x);
-    const float top = static_cast<float>(fallback_rect.y);
-    const float right = static_cast<float>(fallback_rect.x + fallback_rect.width - 1);
-    const float bottom = static_cast<float>(fallback_rect.y + fallback_rect.height - 1);
-    result.zonemono_polygon = {
-        {left, top}, {right, top}, {right, bottom}, {left, bottom}};
+    result.zonemono_mask(region).setTo(255);
+    const float left = static_cast<float>(region.x);
+    const float top = static_cast<float>(region.y);
+    const float right = static_cast<float>(region.x + region.width - 1);
+    const float bottom = static_cast<float>(region.y + region.height - 1);
+    result.zonemono_polygon = {{left, top}, {right, top}, {right, bottom}, {left, bottom}};
     result.valid = true;
-    result.confidence = 0.0f;
-    result.used_left_half_fallback = true;
     return true;
 }
 
@@ -450,69 +314,53 @@ bool RegisterBoardZones(
 
     const auto theoretical_zonep = CalculateRotatedZoneCorners(config, false);
     const auto theoretical_mono = CalculateRotatedZoneCorners(config, true);
+    const auto fallback = [&](const char* reason) {
+        return BuildFallback(gray_image.size(), config, theoretical_zonep, theoretical_mono, reason, result);
+    };
     std::vector<cv::Point2f> fixed_zonep;
-    const bool fixed_available = LoadFixedQuad(gray_image.size(), config, fixed_zonep);
-    result.used_fixed_prior = fixed_available;
+    result.used_fixed_prior = LoadFixedQuad(gray_image.size(), config, theoretical_zonep, fixed_zonep);
+    if (!result.used_fixed_prior) fixed_zonep.clear();
+
     std::vector<cv::Point2f> image_zonep;
-    float confidence = 0.0f;
-    const bool detected = FindZonePQuad(
-        gray_image, theoretical_zonep,
-        fixed_available ? &fixed_zonep : nullptr,
-        image_zonep, confidence) &&
-        confidence >= config.min_registration_confidence;
-    if (!detected) {
-        return BuildLeftHalfFallback(gray_image.size(), config, result);
-    }
+    const char* rejection = FindZonePQuad(
+        gray_image, config, theoretical_zonep, fixed_zonep, image_zonep);
+    if (rejection) return fallback(rejection);
 
     const cv::Mat homography = cv::getPerspectiveTransform(theoretical_zonep, image_zonep);
-    if (homography.empty()) {
-        result.error = "failed to calculate board-to-image homography";
-        return false;
+    if (homography.empty() || !cv::checkRange(homography)) {
+        return fallback("invalid_homography");
     }
     std::vector<cv::Point2f> image_mono;
     cv::perspectiveTransform(theoretical_mono, image_mono, homography);
-    cv::Mat mono_mask = cv::Mat::zeros(gray_image.size(), CV_8U);
-    cv::Mat zonep_mask = cv::Mat::zeros(gray_image.size(), CV_8U);
+    constexpr double safe_pixel_limit = std::numeric_limits<int>::max() / 4.0;
+    if (!cv::checkRange(cv::Mat(image_mono), true, nullptr, -safe_pixel_limit, safe_pixel_limit) ||
+        !cv::isContourConvex(image_mono)) {
+        return fallback("invalid_projected_zonemono");
+    }
     std::vector<cv::Point> mono_polygon;
-    std::vector<cv::Point> zonep_polygon;
     for (const auto& point : image_mono) {
         mono_polygon.emplace_back(cvRound(point.x), cvRound(point.y));
     }
-    for (const auto& point : image_zonep) {
-        zonep_polygon.emplace_back(cvRound(point.x), cvRound(point.y));
-    }
-    cv::fillConvexPoly(mono_mask, mono_polygon, cv::Scalar(255));
-    cv::fillConvexPoly(zonep_mask, zonep_polygon, cv::Scalar(255));
-    cv::bitwise_and(mono_mask, zonep_mask, result.zonemono_mask);
-    if (cv::countNonZero(result.zonemono_mask) == 0) {
-        result.error = "projected zoneMono polygon is empty";
-        return false;
-    }
+    // zoneP supplies the transform. Rasterizing on the image-sized mask clips zoneMono to the image.
+    result.zonemono_mask = cv::Mat::zeros(gray_image.size(), CV_8U);
+    cv::fillConvexPoly(result.zonemono_mask, mono_polygon, cv::Scalar(255));
     std::vector<std::vector<cv::Point>> clipped_contours;
     cv::findContours(
-        result.zonemono_mask.clone(), clipped_contours,
+        result.zonemono_mask, clipped_contours,
         cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+    if (clipped_contours.empty()) {
+        return fallback("empty_projected_zonemono");
+    }
     const auto largest = std::max_element(
         clipped_contours.begin(), clipped_contours.end(),
         [](const auto& lhs, const auto& rhs) {
             return std::abs(cv::contourArea(lhs)) < std::abs(cv::contourArea(rhs));
         });
-    image_mono.clear();
-    if (largest != clipped_contours.end()) {
-        std::vector<cv::Point> approximation;
-        cv::approxPolyDP(*largest, approximation, 1.0, true);
-        for (const auto& point : approximation) {
-            image_mono.emplace_back(static_cast<float>(point.x), static_cast<float>(point.y));
-        }
-    }
-    if (image_mono.size() < 3) {
-        result.error = "failed to extract clipped zoneMono outline";
-        return false;
-    }
+    std::vector<cv::Point> approximation;
+    cv::approxPolyDP(*largest, approximation, 1.0, true);
     result.valid = true;
-    result.confidence = confidence;
     result.zonep_polygon = image_zonep;
-    result.zonemono_polygon = std::move(image_mono);
+    result.zonemono_polygon.assign(approximation.begin(), approximation.end());
     return true;
 }
 

@@ -13,12 +13,12 @@ struct BoardZoneRegistration {
     bool enabled = false;
     bool valid = false;
     bool used_fixed_prior = false;
-    bool used_left_half_fallback = false;
     bool draw_zonemono = true;
-    float confidence = 0.0f;
     std::vector<cv::Point2f> zonep_polygon;
     std::vector<cv::Point2f> zonemono_polygon;
     cv::Mat zonemono_mask;
+    std::string fallback_region;
+    std::string fallback_reason;
     std::string error;
 };
 

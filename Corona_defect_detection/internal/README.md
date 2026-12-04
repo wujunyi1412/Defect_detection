@@ -13,7 +13,7 @@ inference_dll.cpp (主控)
     ├── yolo_postprocess   ← YOLO 检测结果 → YoloDerived
     ├── aa_yolo_filter    ← YOLO 最终结果的 AA 区域/形状过滤
     ├── iqt_yolo_filter   ← YOLO 最终结果的 IQT 独立区域/形状过滤
-    ├── board_zone_locator ← 固定标定先验、残缺 zoneP 微调、zoneMono 投影与左半幅回退
+    ├── board_zone_locator ← 灰度阈值定位 zoneP、外框验收、zoneMono 投影与全图或半图回退
     ├── board_zone_filter  ← zoneMono mask 裁剪、属性重算与阈值复检
     ├── patchcore_postprocess ← PatchCore 异常图 → PatchCoreDerived
     │

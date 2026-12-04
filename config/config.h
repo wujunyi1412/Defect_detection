@@ -183,13 +183,19 @@ struct YoloLargeBoxShrinkConfig {
     float ratio = 0.05f;
 };
 
+enum class BoardZoneFallbackMode {
+    FullImage,
+    HalfImage,
+    Invalid,
+};
+
 struct BoardZoneFilterConfig {
     bool enable = false;
     int board_width_px = 576;
     int board_height_px = 768;
     float efl_mm = 4.29f;
     float pixel_size_um = 2.8f;
-    int board_rotation_to_image = 90;
+    float board_rotation_to_image = 90.0f;
 
     float zonep_center_x_deg = 0.04f;
     float zonep_center_y_deg = 0.26f;
@@ -200,15 +206,15 @@ struct BoardZoneFilterConfig {
     float zonemono_width_deg = 20.8f;
     float zonemono_height_deg = 14.5f;
 
-    float min_registration_confidence = 0.80f;
+    int white_gray_threshold = 15;
+    float min_zonep_width_ratio = 0.80f;
+    float min_zonep_height_ratio = 0.80f;
+    BoardZoneFallbackMode fallback_mono_mode = BoardZoneFallbackMode::FullImage;
     bool fixed_calibration_enable = false;
     int fixed_calibration_image_width = 0;
     int fixed_calibration_image_height = 0;
     // Input-image zoneP corners in TL, TR, BR, BL order.
     std::array<float, 8> fixed_zonep_corners = {};
-    // On registration failure, use the input image's left half as zoneMono.
-    // The ratio is applied independently to every edge of that half; 0 means no inset.
-    float fallback_mono_inset_ratio = 0.0f;
     bool draw_zonemono = true;
 };
 

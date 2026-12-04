@@ -375,14 +375,18 @@ bool ValidateConfig(const InspectionConfigData& out, std::string& err) {
     }
     if (out.board_zone_filter.enable) {
         const auto& board = out.board_zone_filter;
+        if (!std::isfinite(board.board_rotation_to_image)) {
+            err = "board_zone_filter.board_rotation_to_image must be a finite angle in degrees";
+            return false;
+        }
         if (board.board_width_px <= 0 || board.board_height_px <= 0 ||
             !std::isfinite(board.efl_mm) || board.efl_mm <= 0.0f ||
             !std::isfinite(board.pixel_size_um) || board.pixel_size_um <= 0.0f) {
             err = "board_zone_filter board dimensions, efl_mm, and pixel_size_um must be > 0";
             return false;
         }
-        if (board.board_rotation_to_image != 90) {
-            err = "board_zone_filter.board_rotation_to_image must be 90";
+        if (board.white_gray_threshold < 0 || board.white_gray_threshold >= 255) {
+            err = "board_zone_filter.white_gray_threshold must be in [0, 254]";
             return false;
         }
         const std::array<float, 8> zone_values = {
@@ -408,15 +412,16 @@ bool ValidateConfig(const InspectionConfigData& out, std::string& err) {
             err = "board_zone_filter zone angle edges must be within (-89, 89) degrees";
             return false;
         }
-        if (board.min_registration_confidence < 0.0f ||
-            board.min_registration_confidence > 1.0f) {
-            err = "board_zone_filter.min_registration_confidence must be in [0, 1]";
+        const auto valid_size_ratio = [](float ratio) {
+            return std::isfinite(ratio) && ratio > 0.0f && ratio <= 1.0f;
+        };
+        if (!valid_size_ratio(board.min_zonep_width_ratio) ||
+            !valid_size_ratio(board.min_zonep_height_ratio)) {
+            err = "board_zone_filter minimum zoneP width and height ratios must be in (0, 1]";
             return false;
         }
-        if (!std::isfinite(board.fallback_mono_inset_ratio) ||
-            board.fallback_mono_inset_ratio < 0.0f ||
-            board.fallback_mono_inset_ratio >= 0.5f) {
-            err = "board_zone_filter.fallback_mono_inset_ratio must be in [0, 0.5)";
+        if (board.fallback_mono_mode == BoardZoneFallbackMode::Invalid) {
+            err = "board_zone_filter.fallback_mono_mode must be full_image or half_image";
             return false;
         }
         if (board.fixed_calibration_enable) {
@@ -765,7 +770,7 @@ bool LoadInspectionConfig(const std::string& config_path, InspectionConfigData& 
     board.board_height_px = GetIntOr(ini, "board_zone_filter", "board_height_px", board.board_height_px);
     board.efl_mm = GetFloatOr(ini, "board_zone_filter", "efl_mm", board.efl_mm);
     board.pixel_size_um = GetFloatOr(ini, "board_zone_filter", "pixel_size_um", board.pixel_size_um);
-    board.board_rotation_to_image = GetIntOr(
+    board.board_rotation_to_image = GetFloatOr(
         ini, "board_zone_filter", "board_rotation_to_image", board.board_rotation_to_image);
     board.zonep_center_x_deg = GetFloatOr(ini, "board_zone_filter", "zonep_center_x_deg", board.zonep_center_x_deg);
     board.zonep_center_y_deg = GetFloatOr(ini, "board_zone_filter", "zonep_center_y_deg", board.zonep_center_y_deg);
@@ -775,8 +780,21 @@ bool LoadInspectionConfig(const std::string& config_path, InspectionConfigData& 
     board.zonemono_center_y_deg = GetFloatOr(ini, "board_zone_filter", "zonemono_center_y_deg", board.zonemono_center_y_deg);
     board.zonemono_width_deg = GetFloatOr(ini, "board_zone_filter", "zonemono_width_deg", board.zonemono_width_deg);
     board.zonemono_height_deg = GetFloatOr(ini, "board_zone_filter", "zonemono_height_deg", board.zonemono_height_deg);
-    board.min_registration_confidence = GetFloatOr(
-        ini, "board_zone_filter", "min_registration_confidence", board.min_registration_confidence);
+    board.white_gray_threshold = GetIntOr(
+        ini, "board_zone_filter", "white_gray_threshold", board.white_gray_threshold);
+    board.min_zonep_width_ratio = GetFloatOr(
+        ini, "board_zone_filter", "min_zonep_width_ratio", board.min_zonep_width_ratio);
+    board.min_zonep_height_ratio = GetFloatOr(
+        ini, "board_zone_filter", "min_zonep_height_ratio", board.min_zonep_height_ratio);
+    const std::string fallback_mode = ToLowerCopy(TrimCopy(GetStringOr(
+        ini, "board_zone_filter", "fallback_mono_mode", "full_image")));
+    if (fallback_mode == "full_image") {
+        board.fallback_mono_mode = BoardZoneFallbackMode::FullImage;
+    } else if (fallback_mode == "half_image") {
+        board.fallback_mono_mode = BoardZoneFallbackMode::HalfImage;
+    } else {
+        board.fallback_mono_mode = BoardZoneFallbackMode::Invalid;
+    }
     board.fixed_calibration_enable = GetBoolOr(
         ini, "board_zone_filter", "fixed_calibration_enabled", board.fixed_calibration_enable);
     board.fixed_calibration_image_width = GetIntOr(
@@ -791,9 +809,6 @@ bool LoadInspectionConfig(const std::string& config_path, InspectionConfigData& 
             ini, "board_zone_filter", "fixed_zonep_corner_" + std::to_string(i) + "_y",
             board.fixed_zonep_corners[static_cast<size_t>(i * 2 + 1)]);
     }
-    board.fallback_mono_inset_ratio = GetFloatOr(
-        ini, "board_zone_filter", "fallback_mono_inset_ratio",
-        board.fallback_mono_inset_ratio);
     board.draw_zonemono = GetBoolOr(ini, "board_zone_filter", "draw_zonemono", board.draw_zonemono);
     out.log_enabled = GetBoolOr(ini, "log", "enabled", out.log_enabled);
     out.log_level = GetStringOr(ini, "log", "level", out.log_level);

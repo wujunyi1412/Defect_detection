@@ -142,7 +142,12 @@ int TestConfigDefaults() {
                        cfg.board_zone_filter.board_height_px == 768 &&
                        cfg.board_zone_filter.efl_mm == 4.29f &&
                        cfg.board_zone_filter.pixel_size_um == 2.8f &&
-                       cfg.board_zone_filter.fallback_mono_inset_ratio == 0.0f,
+                       cfg.board_zone_filter.board_rotation_to_image == 90.0f &&
+                       cfg.board_zone_filter.white_gray_threshold == 15 &&
+                       cfg.board_zone_filter.min_zonep_width_ratio == 0.80f &&
+                       cfg.board_zone_filter.min_zonep_height_ratio == 0.80f &&
+                       cfg.board_zone_filter.fallback_mono_mode ==
+                           InspectionConfig::BoardZoneFallbackMode::FullImage,
                    "board-zone defaults should match the confirmed target")) return 1;
     if (AssertTrue(cfg.draw_filtered_defect_source ==
                        InspectionConfig::FilteredDefectSource::All,
@@ -189,77 +194,134 @@ int TestBoardZoneGeometryAndFinalFilter() {
                    "board angle conversion should honor right/down axes and clockwise rotation")) return 1;
 
     board.enable = true;
-    board.min_registration_confidence = 1.0f;
-    board.fixed_calibration_enable = true;
-    board.fixed_calibration_image_width = 100;
-    board.fixed_calibration_image_height = 80;
-    board.fixed_zonep_corners = {0.0f, 0.0f, 99.0f, 0.0f, 99.0f, 79.0f, 0.0f, 79.0f};
-    cv::Mat gray(80, 100, CV_8U, cv::Scalar(128));
+    cv::Mat uniform(80, 100, CV_8U, cv::Scalar(5));
+    InspectionDLL::Internal::BoardZoneRegistration full_fallback;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(uniform, board, full_fallback) &&
+                       full_fallback.valid && full_fallback.fallback_region == "full_image" &&
+                       full_fallback.fallback_reason == "no_white_contour" &&
+                       cv::countNonZero(full_fallback.zonemono_mask) == 100 * 80,
+                   "missing zoneP should use the entire image by default")) return 1;
+
+    board.fallback_mono_mode = InspectionConfig::BoardZoneFallbackMode::HalfImage;
     InspectionDLL::Internal::BoardZoneRegistration registration;
-    const bool registered = InspectionDLL::Internal::RegisterBoardZones(gray, board, registration);
-    if (AssertTrue(registered,
-                   "fixed board-zone registration should succeed: " + registration.error)) return 1;
-    if (AssertTrue(registration.valid && registration.used_left_half_fallback &&
-                       cv::countNonZero(registration.zonemono_mask) == 50 * 80,
-                   "failed localization should use the full, unshrunk left image half")) return 1;
-    if (AssertTrue(registration.zonemono_polygon[0] == cv::Point2f(0.0f, 0.0f) &&
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(uniform, board, registration) &&
+                       registration.valid && registration.fallback_region == "left_half" &&
+                       cv::countNonZero(registration.zonemono_mask) == 50 * 80 &&
+                       registration.zonemono_polygon[0] == cv::Point2f(0.0f, 0.0f) &&
                        registration.zonemono_polygon[2] == cv::Point2f(49.0f, 79.0f),
-                   "left-half fallback polygon should cover x=[0,width/2) and the full height")) return 1;
+                   "half fallback should follow the default left-side board mapping")) return 1;
+    auto reversed_board = board;
+    reversed_board.zonemono_center_y_deg = -board.zonemono_center_y_deg;
+    InspectionDLL::Internal::BoardZoneRegistration reversed;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(uniform, reversed_board, reversed) &&
+                       reversed.fallback_region == "right_half" &&
+                       reversed.zonemono_polygon[0] == cv::Point2f(50.0f, 0.0f),
+                   "half fallback should follow the configured zoneMono direction")) return 1;
 
-    auto inset_board = board;
-    inset_board.fallback_mono_inset_ratio = 0.10f;
-    InspectionDLL::Internal::BoardZoneRegistration inset_registration;
-    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
-                       gray, inset_board, inset_registration) &&
-                       cv::countNonZero(inset_registration.zonemono_mask) == 40 * 64,
-                   "fallback inset should shrink every edge of the left half by the configured ratio")) return 1;
+    cv::Mat gray(80, 100, CV_8U, cv::Scalar(128));
+    cv::Mat dark(120, 160, CV_8U, cv::Scalar(5));
+    dark(cv::Rect(10, 8, 140, 104)).setTo(40);
+    dark(cv::Rect(40, 25, 80, 70)).setTo(0);
+    InspectionDLL::Internal::BoardZoneRegistration detected;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(dark, board, detected) &&
+                       detected.valid && detected.fallback_region.empty() &&
+                       cv::boundingRect(detected.zonep_polygon) == cv::Rect(10, 8, 140, 104),
+                   "low threshold should locate an intact outer frame with a dark center")) return 1;
 
-    InspectionConfig::BoardZoneFilterConfig detected_board;
-    detected_board.enable = true;
-    detected_board.min_registration_confidence = 0.70f;
-    cv::Mat bordered(120, 160, CV_8U, cv::Scalar(0));
-    bordered(cv::Rect(15, 15, 130, 90)).setTo(220);
-    InspectionDLL::Internal::BoardZoneRegistration detected_registration;
-    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
-                       bordered, detected_board, detected_registration) &&
-                       detected_registration.valid &&
-                       !detected_registration.used_left_half_fallback,
-                   "visible zoneP should use image registration instead of the left-half fallback")) return 1;
-    const cv::Rect detected_zonep = cv::boundingRect(detected_registration.zonep_polygon);
-    if (AssertTrue(detected_zonep.width < bordered.cols && detected_zonep.height < bordered.rows,
-                   "image-border contour must not be selected as zoneP")) return 1;
+    const cv::Mat default_mono = detected.zonemono_mask;
+    auto extended_mono = board;
+    extended_mono.zonemono_center_y_deg = 7.7f;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(dark, extended_mono, detected) &&
+                       detected.valid && detected.fallback_region.empty() &&
+                       detected.zonemono_mask.at<uchar>(60, 7) == 255 &&
+                       detected.zonemono_mask.at<uchar>(60, 0) == 0 &&
+                       cv::boundingRect(detected.zonemono_polygon).x < 10,
+                   "zoneMono should retain pixels beyond the detected zoneP inside the image")) return 1;
+    extended_mono.zonemono_center_y_deg = 10.5f;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(dark, extended_mono, detected) &&
+                       detected.valid && detected.fallback_region.empty() &&
+                       detected.zonemono_mask.at<uchar>(60, 0) == 255 &&
+                       detected.zonemono_mask.at<uchar>(60, 159) == 0 &&
+                       cv::boundingRect(detected.zonemono_polygon).x == 0,
+                   "zoneMono extending beyond the image should keep its intersection with the image")) return 1;
 
-    cv::Mat half_without_prior(120, 160, CV_8U, cv::Scalar(0));
-    half_without_prior(cv::Rect(0, 0, 80, 120)).setTo(220);
-    InspectionDLL::Internal::BoardZoneRegistration no_prior_half_registration;
-    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
-                       half_without_prior, detected_board, no_prior_half_registration) &&
-                       no_prior_half_registration.used_left_half_fallback,
-                   "a half-white image without a fixed prior should use the left-half fallback")) return 1;
+    struct RotationCase {
+        float angle;
+        int image_rotation;
+        const char* fallback_region;
+    };
+    for (const auto& rotation : {
+             RotationCase{0.0f, cv::ROTATE_90_COUNTERCLOCKWISE, "bottom_half"},
+             RotationCase{180.0f, cv::ROTATE_90_CLOCKWISE, "top_half"},
+             RotationCase{-90.0f, cv::ROTATE_180, "right_half"}}) {
+        auto rotated_board = board;
+        rotated_board.board_rotation_to_image = rotation.angle;
+        cv::Mat rotated_image;
+        cv::rotate(dark, rotated_image, rotation.image_rotation);
+        if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(rotated_image, rotated_board, detected) &&
+                           detected.fallback_region.empty(),
+                       "configured angle should locate the rotated white frame")) return 1;
+        cv::Mat expected_mono;
+        cv::Mat difference;
+        cv::rotate(default_mono, expected_mono, rotation.image_rotation);
+        cv::bitwise_xor(expected_mono, detected.zonemono_mask, difference);
+        if (AssertTrue(cv::countNonZero(difference) < 180,
+                       "zoneMono projection should follow the configured rotation")) return 1;
+        if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(uniform, rotated_board, detected) &&
+                           detected.fallback_region == rotation.fallback_region,
+                       "half-image fallback should follow the configured rotation")) return 1;
+    }
 
-    InspectionConfig::BoardZoneFilterConfig prior_board;
-    prior_board.enable = true;
-    prior_board.min_registration_confidence = 0.80f;
-    prior_board.fixed_calibration_enable = true;
-    prior_board.fixed_calibration_image_width = 160;
-    prior_board.fixed_calibration_image_height = 120;
-    prior_board.fixed_zonep_corners = {
-        20.0f, 15.0f, 140.0f, 15.0f, 140.0f, 105.0f, 20.0f, 105.0f};
+    auto diagonal_board = board;
+    diagonal_board.board_rotation_to_image = 45.5f;
+    cv::Mat diagonal(160, 160, CV_8U, cv::Scalar(0));
+    const cv::RotatedRect diagonal_rect(
+        cv::Point2f(80.0f, 80.0f), cv::Size2f(88.0f, 116.0f), 45.5f);
+    cv::Point2f diagonal_corners[4];
+    diagonal_rect.points(diagonal_corners);
+    std::vector<cv::Point> diagonal_polygon;
+    for (const auto& point : diagonal_corners) {
+        diagonal_polygon.emplace_back(cvRound(point.x), cvRound(point.y));
+    }
+    cv::fillConvexPoly(diagonal, diagonal_polygon, cv::Scalar(100));
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(diagonal, diagonal_board, detected) &&
+                       detected.fallback_region.empty(),
+                   "a non-cardinal angle should preserve all four corner correspondences")) return 1;
+    const cv::Moments diagonal_mono = cv::moments(detected.zonemono_mask, true);
+    if (AssertTrue(diagonal_mono.m10 / diagonal_mono.m00 < 75.0 &&
+                       diagonal_mono.m01 / diagonal_mono.m00 > 85.0,
+                   "diagonal zoneMono should project to the lower left of zoneP")) return 1;
+    auto high_threshold = board;
+    high_threshold.white_gray_threshold = 60;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(dark, high_threshold, detected) &&
+                       detected.fallback_reason == "no_white_contour",
+                   "white threshold should control which pixels enter zoneP localization")) return 1;
 
-    cv::Mat half_occluded(120, 160, CV_8U, cv::Scalar(0));
-    half_occluded(cv::Rect(20, 15, 120, 90)).setTo(220);
-    half_occluded(cv::Rect(80, 15, 60, 90)).setTo(0);
-    InspectionDLL::Internal::BoardZoneRegistration half_registration;
-    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
-                       half_occluded, prior_board, half_registration),
-                   "half-occluded zoneP should register from fixed-prior edge evidence")) return 1;
-    const cv::Rect half_zonep = cv::boundingRect(half_registration.zonep_polygon);
-    if (AssertTrue(half_zonep.width > 105 && half_zonep.x < 25,
-                   "half-white contour must not replace the expected full zoneP rectangle")) return 1;
+    cv::Mat half_black = dark.clone();
+    half_black(cv::Rect(80, 0, 80, half_black.rows)).setTo(0);
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(half_black, board, detected) &&
+                       detected.fallback_region == "left_half" &&
+                       detected.fallback_reason == "zonep_too_small",
+                   "half of the bright frame must not stand in for full zoneP")) return 1;
+
+    cv::Mat narrow(120, 160, CV_8U, cv::Scalar(0));
+    narrow(cv::Rect(17, 10, 126, 100)).setTo(50);
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(narrow, board, detected) &&
+                       detected.fallback_reason == "zonep_too_small",
+                   "zoneP should meet the default minimum width independently")) return 1;
+    auto width_relaxed = board;
+    width_relaxed.min_zonep_width_ratio = 0.75f;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(narrow, width_relaxed, detected) &&
+                       detected.fallback_region.empty(),
+                   "minimum zoneP width should be configurable")) return 1;
+    width_relaxed.min_zonep_height_ratio = 0.90f;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(narrow, width_relaxed, detected) &&
+                       detected.fallback_reason == "zonep_too_small",
+                   "minimum zoneP height should be independently configurable")) return 1;
 
     cv::Mat tilted(120, 160, CV_8U, cv::Scalar(0));
-    cv::RotatedRect tilted_rect(
-        cv::Point2f(80.0f, 60.0f), cv::Size2f(120.0f, 90.0f), 5.0f);
+    const cv::RotatedRect tilted_rect(
+        cv::Point2f(80.0f, 60.0f), cv::Size2f(140.0f, 102.0f), 5.0f);
     cv::Point2f tilted_corners_f[4];
     tilted_rect.points(tilted_corners_f);
     std::vector<cv::Point> tilted_corners;
@@ -267,35 +329,26 @@ int TestBoardZoneGeometryAndFinalFilter() {
         tilted_corners.emplace_back(cvRound(point.x), cvRound(point.y));
     }
     cv::fillConvexPoly(tilted, tilted_corners, cv::Scalar(220));
-    InspectionDLL::Internal::BoardZoneRegistration tilted_registration;
-    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
-                       tilted, prior_board, tilted_registration) &&
-                       !tilted_registration.used_left_half_fallback &&
-                       tilted_registration.used_fixed_prior,
-                   "slightly tilted zoneP should refine the fixed calibration")) return 1;
-    const cv::Point2f top_edge =
-        tilted_registration.zonep_polygon[1] - tilted_registration.zonep_polygon[0];
-    const float recovered_angle = std::abs(
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(tilted, board, detected) &&
+                       detected.fallback_region.empty(),
+                   "slightly tilted zoneP should pass geometry and edge checks")) return 1;
+    const cv::Point2f top_edge = detected.zonep_polygon[1] - detected.zonep_polygon[0];
+    const float tilt_angle = std::abs(
         std::atan2(top_edge.y, top_edge.x) * 180.0f / static_cast<float>(CV_PI));
-    if (AssertTrue(recovered_angle > 2.0f,
-                   "zoneP edge angle should update the projected zoneMono orientation")) return 1;
+    if (AssertTrue(tilt_angle > 2.0f,
+                   "zoneP corners should preserve the tilt in the zoneMono projection")) return 1;
 
-    cv::Mat tilted_half = tilted.clone();
-    tilted_half(cv::Rect(80, 0, 80, tilted_half.rows)).setTo(0);
-    InspectionDLL::Internal::BoardZoneRegistration tilted_half_registration;
-    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(
-                       tilted_half, prior_board, tilted_half_registration) &&
-                       !tilted_half_registration.used_left_half_fallback &&
-                       tilted_half_registration.used_fixed_prior,
-                   "partially black tilted zoneP should use visible outer-edge refinement")) return 1;
-    const cv::Point2f partial_top_edge =
-        tilted_half_registration.zonep_polygon[1] -
-        tilted_half_registration.zonep_polygon[0];
-    const float partial_recovered_angle = std::abs(
-        std::atan2(partial_top_edge.y, partial_top_edge.x) *
-        180.0f / static_cast<float>(CV_PI));
-    if (AssertTrue(partial_recovered_angle > 2.0f,
-                   "visible zoneP edges should correct Mono angle even when half the white area is black")) return 1;
+    cv::Mat edge_to_edge(120, 160, CV_8U, cv::Scalar(40));
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(edge_to_edge, board, detected) &&
+                       detected.fallback_reason == "weak_zonep_edge_support",
+                   "an entirely bright frame should fail the outer-edge check")) return 1;
+
+    auto invalid_projection = board;
+    invalid_projection.zonemono_center_x_deg = 35.0f;
+    if (AssertTrue(InspectionDLL::Internal::RegisterBoardZones(dark, invalid_projection, detected) &&
+                       detected.fallback_region == "bottom_half" &&
+                       detected.fallback_reason == "empty_projected_zonemono",
+                   "an empty projection should use the geometric half-image fallback")) return 1;
 
     std::vector<cv::Point> mono_points;
     cv::findNonZero(registration.zonemono_mask, mono_points);
@@ -1036,7 +1089,11 @@ int TestAaConfigParsing() {
                << "fixed_zonep_corner_2_y=77\n"
                << "fixed_zonep_corner_3_x=1\n"
                << "fixed_zonep_corner_3_y=77\n"
-               << "fallback_mono_inset_ratio=0.05\n"
+               << "board_rotation_to_image=-45.5\n"
+               << "white_gray_threshold=22\n"
+               << "min_zonep_width_ratio=0.77\n"
+               << "min_zonep_height_ratio=0.82\n"
+               << "fallback_mono_mode=half_image\n"
                << "[AA]\n"
                << "enabled=1\n"
                << "center_y_min=100.5\n"
@@ -1170,7 +1227,12 @@ int TestAaConfigParsing() {
                        config.board_zone_filter.fixed_calibration_image_height == 80 &&
                        config.board_zone_filter.fixed_zonep_corners[0] == 1.0f &&
                        config.board_zone_filter.fixed_zonep_corners[7] == 77.0f &&
-                       config.board_zone_filter.fallback_mono_inset_ratio == 0.05f,
+                       config.board_zone_filter.board_rotation_to_image == -45.5f &&
+                       config.board_zone_filter.white_gray_threshold == 22 &&
+                       config.board_zone_filter.min_zonep_width_ratio == 0.77f &&
+                       config.board_zone_filter.min_zonep_height_ratio == 0.82f &&
+                       config.board_zone_filter.fallback_mono_mode ==
+                           InspectionConfig::BoardZoneFallbackMode::HalfImage,
                    "board-zone configuration and fixed calibration should be parsed")) return 1;
     if (AssertTrue(config.aa_filter.enable, "AA config enabled flag should be parsed")) return 1;
     if (AssertTrue(config.aa_filter.center_y_min == 100.5f &&

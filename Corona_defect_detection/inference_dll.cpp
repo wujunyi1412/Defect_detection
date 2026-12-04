@@ -246,12 +246,12 @@ bool InspectionEngine::ProcessImage(const cv::Mat& input_image, InferenceResult&
         if (board_registration.enabled) {
             std::ostringstream registration_log;
             registration_log << "board zone registration: source="
-                             << (board_registration.used_left_half_fallback
-                                     ? "left_half_fallback"
-                                     : (board_registration.used_fixed_prior
-                                            ? "detected_with_fixed_prior"
-                                            : "detected"))
-                             << ", confidence=" << board_registration.confidence;
+                             << (board_registration.fallback_region.empty() ? "detected" : "fallback")
+                             << ", fixed_reference=" << board_registration.used_fixed_prior;
+            if (!board_registration.fallback_region.empty()) {
+                registration_log << ", region=" << board_registration.fallback_region
+                                 << ", reason=" << board_registration.fallback_reason;
+            }
             InspectionLogging::LogMessage(
                 InspectionLogging::LogLevel::Debug, registration_log.str());
         }
