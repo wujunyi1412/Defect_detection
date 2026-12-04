@@ -1,6 +1,7 @@
 #include "result_builder.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <utility>
 
@@ -451,6 +452,28 @@ void ComposeOutputWithDefectFilter(const PatchCoreDerived& pc,
         context.abnormal_filter,
         draw_filtered_yolo,
         draw_filtered_patchcore);
+
+    const auto& filtered_size = context.filtered_defect_size_filter;
+    const auto& filtered_categories = context.draw_filtered_defect_categories;
+    if (filtered_size.enable || !filtered_categories.empty()) {
+        auto& filtered = output.filtered_details;
+        filtered.erase(std::remove_if(filtered.begin(), filtered.end(), [&](const auto& entry) {
+            const auto& detail = entry.detail;
+            const bool within_limits = !filtered_size.enable ||
+                (detail.w < filtered_size.max_width && detail.h < filtered_size.max_height);
+            if (!within_limits) return true;
+            return !filtered_categories.empty() &&
+                std::none_of(filtered_categories.begin(), filtered_categories.end(),
+                             [&](const std::string& category) {
+                                 return std::equal(
+                                     category.begin(), category.end(),
+                                     detail.name.begin(), detail.name.end(),
+                                     [](unsigned char a, unsigned char b) {
+                                         return std::tolower(a) == std::tolower(b);
+                                     });
+                             });
+        }), filtered.end());
+    }
 
     const bool has_yolo_detections = !yolo_details_filtered.empty();
     const bool has_patchcore_detections = !pc_details_filtered.empty();

@@ -455,6 +455,13 @@ bool ValidateConfig(const InspectionConfigData& out, std::string& err) {
         err = "post.draw_filtered_defect_source must be one of: all, yolo, patchcore";
         return false;
     }
+    const auto& filtered_size = out.filtered_defect_size_filter;
+    if (filtered_size.enable &&
+        (!std::isfinite(filtered_size.max_width) || filtered_size.max_width <= 0.0f ||
+         !std::isfinite(filtered_size.max_height) || filtered_size.max_height <= 0.0f)) {
+        err = "post.draw_filtered_defect_max_width and draw_filtered_defect_max_height must be finite and > 0";
+        return false;
+    }
     if (!ValidateColorChannel(out.defect_mask_color_r, "post.defect_mask_color_r", err)) return false;
     if (!ValidateColorChannel(out.defect_mask_color_g, "post.defect_mask_color_g", err)) return false;
     if (!ValidateColorChannel(out.defect_mask_color_b, "post.defect_mask_color_b", err)) return false;
@@ -757,6 +764,15 @@ bool LoadInspectionConfig(const std::string& config_path, InspectionConfigData& 
     } else {
         out.draw_filtered_defect_source = FilteredDefectSource::Invalid;
     }
+    out.draw_filtered_defect_categories = ParseFilterCategories(
+        GetStringOr(ini, "post", "draw_filtered_defect_categories", ""));
+    auto& filtered_size = out.filtered_defect_size_filter;
+    filtered_size.enable = GetBoolOr(
+        ini, "post", "draw_filtered_defect_size_filter_enabled", filtered_size.enable);
+    filtered_size.max_width = GetFloatOr(
+        ini, "post", "draw_filtered_defect_max_width", filtered_size.max_width);
+    filtered_size.max_height = GetFloatOr(
+        ini, "post", "draw_filtered_defect_max_height", filtered_size.max_height);
     out.draw_defect_mask = GetBoolOr(ini, "post", "draw_defect_mask", out.draw_defect_mask);
     out.concat_original_image = GetBoolOr(ini, "post", "concat_original_image", out.concat_original_image);
     out.defect_mask_color_r = GetIntOr(ini, "post", "defect_mask_color_r", out.defect_mask_color_r);

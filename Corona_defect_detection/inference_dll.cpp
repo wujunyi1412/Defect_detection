@@ -48,6 +48,8 @@ public:
     bool draw_filtered_defects_ = false;
     InspectionConfig::FilteredDefectSource draw_filtered_defect_source_ =
         InspectionConfig::FilteredDefectSource::All;
+    InspectionConfig::FilteredDefectSizeFilterConfig filtered_defect_size_filter_;
+    std::vector<std::string> draw_filtered_defect_categories_;
     bool concat_original_image_ = false;
     bool yolo_enabled_ = true;
     bool patchcore_enabled_ = true;
@@ -80,6 +82,8 @@ public:
         context.patchcore_yolo_iou_threshold = patchcore_yolo_iou_threshold_;
         context.draw_filtered_defects = draw_filtered_defects_;
         context.draw_filtered_defect_source = draw_filtered_defect_source_;
+        context.draw_filtered_defect_categories = draw_filtered_defect_categories_;
+        context.filtered_defect_size_filter = filtered_defect_size_filter_;
         context.contrast_mode = contrast_mode_;
         context.abnormal_filter = abnormal_filter_;
         context.category_filters = category_filters_;
@@ -133,6 +137,8 @@ bool InspectionEngine::Initialize(const std::string& config_path) {
     pImpl->draw_box_details_ = config.draw_box_details;
     pImpl->draw_filtered_defects_ = config.draw_filtered_defects;
     pImpl->draw_filtered_defect_source_ = config.draw_filtered_defect_source;
+    pImpl->draw_filtered_defect_categories_ = std::move(config.draw_filtered_defect_categories);
+    pImpl->filtered_defect_size_filter_ = config.filtered_defect_size_filter;
     pImpl->concat_original_image_ = config.concat_original_image;
     pImpl->yolo_enabled_ = config.yolo_enabled;
     pImpl->patchcore_enabled_ = config.patchcore_enabled;

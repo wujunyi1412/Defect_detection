@@ -152,6 +152,12 @@ int TestConfigDefaults() {
     if (AssertTrue(cfg.draw_filtered_defect_source ==
                        InspectionConfig::FilteredDefectSource::All,
                    "filtered-defect source should default to all")) return 1;
+    if (AssertTrue(cfg.draw_filtered_defect_categories.empty(),
+                   "filtered-defect categories should default to unrestricted")) return 1;
+    if (AssertTrue(!cfg.filtered_defect_size_filter.enable &&
+                       cfg.filtered_defect_size_filter.max_width == 50.0f &&
+                       cfg.filtered_defect_size_filter.max_height == 50.0f,
+                   "old configurations should keep size filtering disabled")) return 1;
     if (AssertTrue(cfg.aa_filter.center_y_min == 665.0f &&
                    cfg.aa_filter.center_y_max == 715.0f,
                    "AA filter default center Y range should be [665, 715]")) return 1;
@@ -889,6 +895,51 @@ int TestPatchCoreAnyYoloIouFiltering() {
                        output.filtered_details[0].source == "PatchCore",
                    "PatchCore source selection should hide filtered YOLO details")) return 1;
 
+    auto& size_filter = context.filtered_defect_size_filter;
+    size_filter.enable = true;
+    for (const auto& limits : {cv::Size2f(20.0f, 21.0f), cv::Size2f(21.0f, 20.0f)}) {
+        size_filter.max_width = limits.width;
+        size_filter.max_height = limits.height;
+        InspectionDLL::Internal::ComposeOutputWithDefectFilter(
+            patchcore, yolo, gray.size(), gray, gray, output, context);
+        if (AssertTrue(output.filtered_details.empty() && output.details.empty() &&
+                           output.result == "OK",
+                       "a filtered box must be strictly below both display limits")) return 1;
+    }
+    size_filter.max_width = 21.0f;
+    size_filter.max_height = 21.0f;
+    InspectionDLL::Internal::ComposeOutputWithDefectFilter(
+        patchcore, yolo, gray.size(), gray, gray, output, context);
+    if (AssertTrue(output.filtered_details.size() == 1 &&
+                       output.filtered_details[0].source == "PatchCore",
+                   "filtered drawing should require both source and size to match")) return 1;
+
+    context.draw_filtered_defect_categories = {"brightstripes", "Stain"};
+    context.category_name_mapping["brightstripes"] = "Abnormal";
+    InspectionDLL::Internal::ComposeOutputWithDefectFilter(
+        patchcore, yolo, gray.size(), gray, gray, output, context);
+    if (AssertTrue(output.filtered_details.empty(),
+                   "a matching category should still require a matching source")) return 1;
+
+    context.draw_filtered_defect_source = InspectionConfig::FilteredDefectSource::All;
+    InspectionDLL::Internal::ComposeOutputWithDefectFilter(
+        patchcore, yolo, gray.size(), gray, gray, output, context);
+    if (AssertTrue(output.filtered_details.size() == 1 &&
+                       output.filtered_details[0].source == "YOLO" &&
+                       output.filtered_details[0].detail.name == "Abnormal",
+                   "filtered categories should match the original name before display mapping")) return 1;
+
+    size_filter.max_height = 20.0f;
+    InspectionDLL::Internal::ComposeOutputWithDefectFilter(
+        patchcore, yolo, gray.size(), gray, gray, output, context);
+    if (AssertTrue(output.filtered_details.empty() && output.details.empty() &&
+                       output.result == "OK",
+                   "a matching category should still require both size limits to pass")) return 1;
+
+    context.draw_filtered_defect_categories.clear();
+    context.category_name_mapping.erase("brightstripes");
+    size_filter.enable = false;
+
     context.draw_filtered_defect_source = InspectionConfig::FilteredDefectSource::All;
 
     context.aa_filter.enable = false;
@@ -1076,6 +1127,10 @@ int TestAaConfigParsing() {
                << "contrast_mode=2\n"
                << "draw_filtered_defects=1\n"
                << "draw_filtered_defect_source=yolo\n"
+               << "draw_filtered_defect_categories= Stain, BrightStripes \n"
+               << "draw_filtered_defect_size_filter_enabled=1\n"
+               << "draw_filtered_defect_max_width=32.5\n"
+               << "draw_filtered_defect_max_height=25\n"
                << "[board_zone_filter]\n"
                << "enabled=1\n"
                << "fixed_calibration_enabled=1\n"
@@ -1221,6 +1276,13 @@ int TestAaConfigParsing() {
     if (AssertTrue(config.draw_filtered_defect_source ==
                        InspectionConfig::FilteredDefectSource::Yolo,
                    "filtered-defect source should be parsed")) return 1;
+    if (AssertTrue(config.draw_filtered_defect_categories ==
+                       std::vector<std::string>{"Stain", "BrightStripes"},
+                   "filtered-defect category list should be split and trimmed")) return 1;
+    if (AssertTrue(config.filtered_defect_size_filter.enable &&
+                       config.filtered_defect_size_filter.max_width == 32.5f &&
+                       config.filtered_defect_size_filter.max_height == 25.0f,
+                   "filtered-defect display size settings should be parsed")) return 1;
     if (AssertTrue(config.board_zone_filter.enable &&
                        config.board_zone_filter.fixed_calibration_enable &&
                        config.board_zone_filter.fixed_calibration_image_width == 100 &&

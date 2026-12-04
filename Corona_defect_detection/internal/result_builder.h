@@ -13,6 +13,8 @@ struct ResultComposeContext {
     bool draw_filtered_defects = false;
     InspectionConfig::FilteredDefectSource draw_filtered_defect_source =
         InspectionConfig::FilteredDefectSource::All;
+    std::vector<std::string> draw_filtered_defect_categories;
+    InspectionConfig::FilteredDefectSizeFilterConfig filtered_defect_size_filter;
     ContrastCalculationMode contrast_mode = ContrastCalculationMode::AdaptiveLocalPlane;
     InspectionConfig::AaFilterConfig aa_filter;
     InspectionConfig::IqtFilterConfig iqt_filter;

@@ -48,6 +48,12 @@ enum class FilteredDefectSource {
     Invalid,
 };
 
+struct FilteredDefectSizeFilterConfig {
+    bool enable = false;
+    float max_width = 50.0f;
+    float max_height = 50.0f;
+};
+
 struct CategoryFilterConfig {
     bool enable = true;
     float confidence_threshold = 0.0f;
@@ -242,6 +248,8 @@ struct InspectionConfigData {
     bool draw_box_details = true;
     bool draw_filtered_defects = false;
     FilteredDefectSource draw_filtered_defect_source = FilteredDefectSource::All;
+    std::vector<std::string> draw_filtered_defect_categories;
+    FilteredDefectSizeFilterConfig filtered_defect_size_filter;
     bool draw_defect_mask = false;
     bool concat_original_image = false;
     int defect_mask_color_r = 255;
